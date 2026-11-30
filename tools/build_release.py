@@ -84,6 +84,8 @@ def collect(root):
                     continue
                 full = os.path.join(dirpath, name)
                 rel = os.path.relpath(full, p).replace("\\", "/")
+                if item == "agent" and rel == "navigation/graph.py":
+                    continue  # Legacy research planner, unused by the task runtime.
                 files.append((full, item + "/" + rel))
 
     # Root recordings are personal. agent/recordings contains only the reviewed
@@ -276,7 +278,7 @@ def client_files(root, frontend, python_runtime, launcher, mouse_guard=None):
                  'docs/zh_cn/通用导航迁移与失败重试说明.md', 'docs/zh_cn/2.3.9更新说明.md',
                  'docs/zh_cn/2.4.1-rc.1更新说明.md',
                  'docs/zh_cn/2.5.3更新说明.md', 'docs/zh_cn/2.5.4更新说明.md',
-                 'docs/zh_cn/2.5.9-alpha更新说明.md'):
+                 'docs/zh_cn/2.5.5更新说明.md', 'docs/zh_cn/2.5.9-alpha更新说明.md'):
         files.append((root / name, name))
     files = [(source, relative) for source, relative in files
              if not is_local_instructions(Path(relative).name)]

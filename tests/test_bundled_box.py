@@ -62,9 +62,14 @@ class BundledBoxTests(unittest.TestCase):
             with patch.object(bundled_box, 'SPEC', fixture.spec):
                 with self.assertRaisesRegex(ValueError, 'x64'):
                     bundled_box.assemble(fixture.archive, root / 'client')
-                with fixture.archive.open('ab') as stream: stream.write(b'changed')
-                with self.assertRaisesRegex(ValueError, '摘要'):
-                    bundled_box.assemble(fixture.archive, root / 'other')
+            valid = BoxFixture(root / 'valid')
+            changed = root / 'changed.zip'
+            with zipfile.ZipFile(valid.archive) as source, zipfile.ZipFile(changed, 'w') as output:
+                for info in source.infolist():
+                    data = source.read(info)
+                    output.writestr(info, data + b'changed' if info.filename.endswith('.exe') else data)
+            with patch.object(bundled_box, 'SPEC', valid.spec), self.assertRaisesRegex(ValueError, '摘要'):
+                bundled_box.assemble(changed, root / 'other')
 
 
 if __name__ == '__main__': unittest.main()

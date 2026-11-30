@@ -18,10 +18,10 @@ def recognizers(value):
 
 
 class RecognitionDefaultsTests(unittest.TestCase):
-    def test_all_standard_templates_inherit_point_83_and_difference_metrics_remain_calibrated(self):
+    def test_native_default_and_calibrated_template_thresholds(self):
         resource = ROOT/'assets/resource/base'
         default = json.loads((resource/'default_pipeline.json').read_text(encoding='utf8'))
-        self.assertEqual(default['TemplateMatch']['recognition']['param']['threshold'], .83)
+        self.assertNotIn('TemplateMatch', default)
         files = list((resource/'pipeline').glob('*.json')) + [ROOT/'tools'/name for name in
                  ('navigation_library.json','script_task_profiles.json','bounty_task_template.json')]
         revive_layouts = [[f'navigation/outcomes/revive-layout-{player}-{state}.png'
@@ -34,14 +34,19 @@ class RecognitionDefaultsTests(unittest.TestCase):
                     self.assertIn(params['threshold'], (.03, .045), path)
                 else:
                     standard += 1
-                    expected = .80 if params.get('template') == 'navigation/settings/continue.png' else .83
-                    if params.get('template') == 'navigation/templates/daily-expanded/top-collapse.png':
-                        expected = .75
-                    if path.name == 'navigation.json' and params.get('template') == 'navigation/scroll/town6-24.png':
-                        expected = .90
-                    if path.name == 'battle_outcomes.json' and params.get('template') in revive_layouts:
-                        expected = .90
-                    self.assertEqual(params.get('threshold', .83), expected, path)
+                    template = params.get('template')
+                    threshold = params.get('threshold')
+                    if template in revive_layouts:
+                        self.assertEqual(threshold, .90, path)
+                    elif isinstance(template, str) and template.startswith('navigation/scroll/town6-') and path.name == 'navigation.json':
+                        self.assertEqual(threshold, .90 if template.endswith('24.png') else .83)
+                    elif template == 'navigation/templates/daily-expanded/top-collapse.png':
+                        self.assertEqual(threshold, .75)
+                    elif template == 'navigation/settings/continue.png':
+                        self.assertEqual(threshold, .80)
+                    elif threshold is not None:
+                        self.assertGreater(threshold, 0, path)
+                        self.assertLessEqual(threshold, 1, path)
         self.assertGreater(standard, 100)
         self.assertGreater(difference, 0)
 

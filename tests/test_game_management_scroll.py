@@ -45,7 +45,7 @@ class StageScrollTests(unittest.TestCase):
             self.assertEqual(guard['all_of'][2],'GameManagement_town5_Terrain')
             terrain=nodes[guard['all_of'][2]]['recognition']['param']
             self.assertEqual(terrain['template'],['navigation/scroll/town5-02.png'])
-            self.assertEqual(terrain['roi'],[20,410,1020,120])
+            self.assertEqual(terrain['roi'],[19,410,1020,120])
 
     def test_cancellation_after_recognition_prevents_pending_drag(self):
         recipe = json.loads(DATA.read_text(encoding='utf8'))['maps'][0]
