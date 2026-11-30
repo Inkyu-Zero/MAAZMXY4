@@ -162,7 +162,7 @@ def main() -> int:
 
     build(prefix)
     for requirements, target in (
-        ("notification-requirements.txt", os.path.join(PY_DIR, "Lib", "site-packages")),
+        ("windows-requirements.txt", os.path.join(PY_DIR, "Lib", "site-packages")),
         ("voyage-requirements.txt", os.path.join(PY_DIR, "voyage-site")),
     ):
         subprocess.run([

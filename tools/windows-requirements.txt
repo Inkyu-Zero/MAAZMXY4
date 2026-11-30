@@ -1,4 +1,6 @@
-# Optional Windows toast backend included in the upstream desktop client.
+# Shared Win32 DLLs and toast backend. Keep pywin32 in the upstream location
+# so an older site-packages namespace cannot shadow its DLL directory.
+pywin32==312
 typing_extensions==4.16.0
 winrt-runtime==3.2.1
 winrt-Windows.Data.Xml.Dom==3.2.1

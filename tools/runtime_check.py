@@ -38,7 +38,8 @@ PYTHON_REQUIRED = (
     'voyage-site/onnxruntime/__init__.py', 'voyage-site/scipy/__init__.py',
     'Lib/site-packages/winrt/windows/ui/notifications/__init__.py',
     'voyage-site/dxcam/__init__.py', 'voyage-site/comtypes/__init__.py',
-    'voyage-site/win32/win32api.pyd', 'voyage-site/pywin32.pth',
+    'Lib/site-packages/win32/win32api.pyd', 'Lib/site-packages/pywin32.pth',
+    'Lib/site-packages/pywin32_system32/pywintypes312.dll',
 )
 REQUIRED = list(PYTHON_REQUIRED)
 
