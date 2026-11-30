@@ -14,6 +14,7 @@ import ctypes
 import os
 import subprocess
 import sys
+import time
 from threading import Thread
 from pathlib import Path
 
@@ -74,16 +75,21 @@ def _pick_python() -> str:
 
 
 _LOG_FILE = _HERE.parent / "debug" / "voyage.log"
+_SESSION_LOG = _LOG_FILE.with_name(f"voyage_{time.strftime('%Y%m%d_%H%M%S')}_{os.getpid()}.log")
 
 
 def _log(msg: str) -> None:
     _safe_print("[航海] " + msg)
     try:
-        _LOG_FILE.parent.mkdir(exist_ok=True)
-        with _LOG_FILE.open("a", encoding="utf-8") as stream:
-            stream.write(msg + "\n")
+        _LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
     except OSError:
-        pass
+        return
+    for path, text in ((_LOG_FILE, msg), (_SESSION_LOG, f"[{time.strftime('%H:%M:%S')}] {msg}")):
+        try:
+            with path.open("a", encoding="utf-8") as stream:
+                stream.write(text + "\n")
+        except OSError:
+            continue
 
 
 def _window_pid(hwnd):
