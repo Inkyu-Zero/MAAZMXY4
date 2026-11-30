@@ -66,7 +66,8 @@ public static class ScriptTaskExecution
                 stopOnFailure();
                 if (plan["binding"]?["mode"]?.GetValue<string>() == "replace")
                     throw new InvalidOperationException("替代答题任务的录制没有结算检查点，不能自动重启。");
-                return await management.RunCompletionOnlyAsync(entry, overrides, execute, token);
+                return await management.RunCompletionOnlyAsync(entry, overrides, execute, token,
+                    plan["management_checkpoint_node"]?.GetValue<string>() ?? entry);
             }
             if (plan["handled"]?.GetValue<bool>() != true) return await RunNativeAsync(entry, overrides);
             stopOnFailure();

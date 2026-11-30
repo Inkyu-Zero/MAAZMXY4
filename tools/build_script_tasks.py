@@ -9,6 +9,11 @@ sys.path.insert(0, str(ROOT/'agent'))
 from mouse_input import ENTRY_PRESS_MS
 
 def write(path, value):
+    if path.parent.name == 'pipeline':
+        from refresh_roi import write_generated_pipeline
+        return write_generated_pipeline(path, value)
+    if path.name == 'interface.json':
+        return path.write_text(json.dumps(value, ensure_ascii=False, indent=4), encoding='utf8', newline='\n')
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2)+'\n', encoding='utf8', newline='\n')
 
 def node(recognition=None, action=None, next=(), **options):

@@ -50,6 +50,7 @@ class RevivalFlowTests(unittest.TestCase):
             root=Path(temp)
             target=root/'assets/resource/base/pipeline'
             shutil.copytree(ROOT/'assets/resource/base/pipeline',target)
+            shutil.copytree(ROOT/'assets/resource/base/pipeline_src',target.parent/'pipeline_src')
             shutil.copyfile(ROOT/'assets/interface.json',root/'assets/interface.json')
             (root/'tools').mkdir()
             shutil.copyfile(ROOT/'tools/bounty_task_template.json',root/'tools/bounty_task_template.json')

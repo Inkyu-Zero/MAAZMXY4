@@ -41,7 +41,8 @@ class GameManagementTests(unittest.TestCase):
         self.assertTrue(stage['native_repeat']);self.assertEqual(stage['repeat_limit'],37)
         candle=next(t for t in managed if t['name']=='悬赏（守卫宝烛）')['management_profile']
         self.assertFalse(candle['native_repeat']);self.assertEqual(candle['repeat_limit'],1)
-        adventure=next(t for t in tasks if t['entry']=='生存大冒险_初始化')
+        adventure=next(t for t in tasks if t['entry']=='生存大冒险_入口')
+        self.assertEqual(adventure['management_checkpoint_node'],'生存大冒险_初始化')
         self.assertTrue(adventure['management_completion_only'])
         self.assertIsNone(adventure['management_profile'])
 

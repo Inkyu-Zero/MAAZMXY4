@@ -364,7 +364,7 @@ public sealed class GameManagementService : IDisposable
     }
 
     public async Task<MaaJobStatus> RunCompletionOnlyAsync(string entry, string? overrides,
-        Func<string?, string?, CancellationToken, Task<MaaJobStatus>> execute, CancellationToken token)
+        Func<string?, string?, CancellationToken, Task<MaaJobStatus>> execute, CancellationToken token, string checkpointNode)
     {
         Arm();
         Interlocked.Increment(ref _managedRuns);
@@ -375,7 +375,7 @@ public sealed class GameManagementService : IDisposable
             var run = Guid.NewGuid().ToString();
             var path = Path.Combine(AppPaths.DataRoot, "debug", "task-runs", run + ".json");
             var pipeline = TaskRecoveryPolicy.MergePipelineOverrides(overrides);
-            TaskScriptPlan.Parameters(pipeline, entry)["management_checkpoint"] = new JsonObject
+            TaskScriptPlan.Parameters(pipeline, checkpointNode)["management_checkpoint"] = new JsonObject
                 { ["run_id"] = run, ["instance_id"] = _processor.InstanceId, ["status_path"] = path };
             TaskProcessIdentity identity;
             lock (_sync) identity = _identity!;

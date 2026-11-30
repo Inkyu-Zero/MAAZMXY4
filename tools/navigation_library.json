@@ -5738,6 +5738,7 @@
             "navigation/scroll/town6-24.png",
             "navigation/scroll/town6-25.png"
           ],
+          "threshold": 0.83,
           "roi": [
             50,
             120,

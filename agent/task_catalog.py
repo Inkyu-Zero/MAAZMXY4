@@ -224,13 +224,16 @@ def task_catalog(root, bindings=None, *, overrides=None):
                 success_node=begin, resume_entry='GameManagement_Resume',
                 repeat_limit=graph[counter].get('max_hit', 1) if counter else 1,
                 native_repeat=counter is not None)
+        checkpoint_node = '生存大冒险_初始化' if entry == '生存大冒险_入口' else entry
+        adventure_checkpoint = _action_parameters(graph.get(checkpoint_node, {})).get('custom_action') == 'adventure_init'
         item = dict(id=ident, name=name, label=definition.get('label') or name,
                           entry=entry, playback_nodes=playback, modes=modes,
                           playback_parameters={node: deepcopy(custom_parameters(graph[node])) for node in playback},
                           playback_routes={node: deepcopy(custom_parameters(graph[node]).get('script_binding', {})) for node in playback},
                           binding=deepcopy(binding), profile=profile, management_profile=management_profile,
                           input_only=input_only,
-                          management_completion_only=_action_parameters(graph.get(entry,{})).get('custom_action')=='adventure_init')
+                          management_completion_only=adventure_checkpoint,
+                          management_checkpoint_node=checkpoint_node if adventure_checkpoint else None)
         if (name, entry) in seen:
             # Library capabilities cover saved variants. Execution below always
             # uses the overrides supplied by the running instance, never another one.
