@@ -12,7 +12,7 @@ runtime = load_runtime()
 
 class FastEntryTests(unittest.TestCase):
     def enter(self, *, ignored=0, loading=0, cancel=False, recognition_costs=None,
-              click_trace=None, cancel_after=1, blocked=False):
+              click_trace=None, cancel_after=1, blocked=False, stop_during_loading=False):
         ctx = Context(); ctx.tasker.controller.info = {}
         clock = [0.0]; calls = []; images = []; clicks = [] if click_trace is None else click_trace
         state = dict(parameters=dict(navigation=dict(kind='stage',target_node='Target'),
@@ -27,7 +27,10 @@ class FastEntryTests(unittest.TestCase):
             calls.append((name, image))
             clock[0] += (recognition_costs or {}).get(name, 0)
             if cancel and name == 'Target' and len(clicks)>=cancel_after: ctx.tasker.stopping = True
+            if stop_during_loading and name == 'Nav_StageLoading' and clock[0] > 120:
+                ctx.tasker.stopping = True
             return SimpleNamespace(hit=(name == 'Scene' and image[1] == 'stage') or
+                (name == 'Nav_StageLoading' and image[1] == 'loading') or
                 (name == 'Target' and image[1] == 'map') or
                 (name == 'Nav_BlockedDialog' and blocked), box=(image[0]*10,100,10,10))
         def action(name, box):
@@ -39,6 +42,7 @@ class FastEntryTests(unittest.TestCase):
         nav=Navigator(ctx,{},capture=capture,check=lambda:runtime._check(ctx),log=lambda _:None,
                       clock=lambda:clock[0],wait=lambda t:clock.__setitem__(0,clock[0]+t))
         def navigate(*_):
+            nav.deadline=clock[0]+120
             self.assertTrue(nav.recognize('Target').hit)
         with patch.object(runtime,'navigate_round',side_effect=navigate), \
                 patch.object(Navigator,'_modal_state',return_value=None):
@@ -58,6 +62,17 @@ class FastEntryTests(unittest.TestCase):
         result,_,clicks,_,images=self.enter(loading=3)
         self.assertTrue(result);self.assertEqual(len(clicks),1)
         self.assertTrue(any(scene=='loading' for _,scene in images))
+
+    def test_long_visible_loading_survives_navigation_deadline_without_more_input(self):
+        result,elapsed,clicks,_,_=self.enter(loading=180,recognition_costs={'Scene':.8})
+        self.assertTrue(result)
+        self.assertGreater(elapsed,120)
+        self.assertEqual(len(clicks),1)
+
+    def test_long_visible_loading_can_be_stopped(self):
+        result,_,clicks,_,_=self.enter(loading=1000,stop_during_loading=True)
+        self.assertEqual(result,'cancelled')
+        self.assertEqual(len(clicks),1)
 
     def test_third_click_is_reserved_until_the_loading_window_expires(self):
         result,_,clicks,_,_=self.enter(ignored=2)

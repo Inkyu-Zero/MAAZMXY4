@@ -112,6 +112,8 @@ jobs:
           MAAZMXY4_TEST_LOG_DIR: '${{ runner.temp }}/shared-entry-native'
           OMP_NUM_THREADS: '2'
         run: |
+          python -B -m unittest discover -s tests -p "test_upstream_242_merge.py" -k alchemy_restores -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -m unittest discover -s tests -p "test_shared_stage_entry.py" -v
           python -B -m unittest discover -s tests -p "test_plain_map_entry.py" -v
           python -B -m unittest discover -s tests -p "test_revival_anchor.py" -v

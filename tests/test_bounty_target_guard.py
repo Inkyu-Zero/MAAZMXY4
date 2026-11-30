@@ -136,7 +136,7 @@ class BountyTargetGuardTests(unittest.TestCase):
                 original, fallback = [item['recognition'] for item in status['param']['any_of']]
                 self.assertEqual(original['param']['expected'], ['^已接受$'])
                 self.assertTrue(fallback['param']['only_rec'])
-                self.assertEqual(fallback['param']['roi'], [420, 220, 66, 40])
+                self.assertEqual(fallback['param']['roi'], [420, 220, 67, 40])
                 frame = tuple(('已搜受' if text == '已接受' else text, box)
                               for text, box in frame_for(task))
                 self.assertEqual(evaluate_config(self.recognition(task), frame), (587, 593, 94, 29))

@@ -65,8 +65,11 @@ class NavigationAssetsTests(unittest.TestCase):
             self.assertEqual([part['recognition']['param']['template'] for part in fallback], params['template'])
             for part in fallback:
                 self.assertEqual(part['recognition']['type'], 'TemplateMatch')
-                self.assertEqual({k:v for k,v in part['recognition']['param'].items() if k != 'template'},
-                                 {k:v for k,v in params.items() if k != 'template'})
+                compiled_params = part['recognition']['param']
+                expected = dict(params, template=compiled_params['template'])
+                if expected['template'] in bank.get('landmark_thresholds', {}):
+                    expected['threshold'] = bank['landmark_thresholds'][expected['template']]
+                self.assertEqual(compiled_params, expected)
             originals = {p['recognition']['param']['template']: p['recognition']['param'] for p in fallback}
             self.assertTrue(nearby, name)
             for part in nearby:

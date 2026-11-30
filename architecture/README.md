@@ -197,6 +197,8 @@ flowchart TD
 
 挂机的无限刷取/重试与有限的进程恢复预算分属不同机制；挂机不自动开启重启。游戏管理的内存采样只负责请求维护，不能另起输入循环。恢复失败不会再次递归恢复。
 
+战前心法沿用任务设置节点的 `mind_method_mode` 和 `mind_method_slot`。宿主队列重复与游戏管理分轮执行各自传递续轮信息，原生任务用入口命中次数区分首轮。Agent 在进关前复用导航访问背包，按用户选定的按钮切换并核对选中底色，再继续原任务。
+
 前端核对本轮状态文件的运行标识和实例标识后，读取 Agent 提供的错误原因与说明。任务日志在自动恢复前显示警告，在最终停止时显示错误、处理建议和求助截图提示。窗口适配失败时显示实测尺寸和目标尺寸。导航定位失败时使用最后一帧判断是否需要提示宽高比偏差。求助截图由用户自行提供。
 
 ## 6. 协议与所有权
@@ -315,7 +317,7 @@ flowchart TD
 
 ### 航海寻宝（2.5.3）
 
-任务入口 `航海寻宝_入口` 调用 Agent 动作 `voyage_run`。`agent/voyage_action.py` 将当前控制器绑定的窗口句柄和进程号交给 `agent/voyage/run_zmxy4.py`，并向任务队列返回子进程结果。子进程使用 Maa FramePool 获取画面，用 `agent/voyage/weights/best.onnx` 识别船只，并读取 `agent/voyage/data/scenario.json`。重建内嵌 Python 时，`tools/setup_runtime.py` 按 `tools/voyage-requirements.txt` 安装 Windows x64 航海依赖到 `runtimes/python/voyage-site/`。这组依赖仅由航海子进程加载。
+任务入口 `航海寻宝_入口` 调用 Agent 动作 `voyage_run`。`agent/voyage_action.py` 将当前控制器绑定的窗口句柄和进程号交给 `agent/voyage/run_zmxy4.py`，并向任务队列返回子进程结果。子进程使用 Maa FramePool 获取画面，用 `agent/voyage/weights/best.onnx` 识别船只，并读取 `agent/voyage/data/scenario.json`。重建内嵌 Python 时，`tools/setup_runtime.py` 按 `tools/voyage-requirements.txt` 安装 Windows x64 航海依赖到 `runtimes/python/voyage-site/`。航海子进程加载该目录。共享的 pywin32 和 Windows 通知组件按 `tools/windows-requirements.txt` 装入标准 site-packages，沿用上游 DLL 查找位置。
 
 ## 10. 常见误读
 

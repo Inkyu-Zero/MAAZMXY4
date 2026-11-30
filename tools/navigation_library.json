@@ -1,5 +1,8 @@
 {
   "version": 1,
+  "landmark_thresholds": {
+    "navigation/scroll/town6-24.png": 0.9
+  },
   "templates": {
     "read": {
       "action": {
@@ -5349,6 +5352,49 @@
     "Nav_Province_town6"
   ],
   "nodes": {
+    "Nav_SelectMindFirst": {
+      "recognition": {"type": "And", "param": {"all_of": ["Nav_See_profile", "Result_NoRevivePrompt"]}},
+      "action": {"type": "Click", "param": {"target": [482, 179, 1, 1]}},
+      "pre_delay": 0, "post_delay": 300, "next": []
+    },
+    "Nav_SelectMindSecond": {
+      "recognition": {"type": "And", "param": {"all_of": ["Nav_See_profile", "Result_NoRevivePrompt"]}},
+      "action": {"type": "Click", "param": {"target": [548, 179, 1, 1]}},
+      "pre_delay": 0, "post_delay": 300, "next": []
+    },
+    "Nav_MindFirstActive": {
+      "recognition": {"type": "And", "param": {"all_of": [
+        "Nav_See_profile",
+        {"recognition": {"type": "ColorMatch", "param": {
+          "roi": [455, 171, 11, 14], "method": 4,
+          "lower": [190, 40, 0], "upper": [255, 125, 38], "count": 45
+        }}}
+      ]}},
+      "action": {"type": "DoNothing"}, "post_delay": 0, "next": []
+    },
+    "Nav_MindSecondActive": {
+      "recognition": {"type": "And", "param": {"all_of": [
+        "Nav_See_profile",
+        {"recognition": {"type": "ColorMatch", "param": {
+          "roi": [521, 171, 11, 14], "method": 4,
+          "lower": [190, 40, 0], "upper": [255, 125, 38], "count": 45
+        }}}
+      ]}},
+      "action": {"type": "DoNothing"}, "post_delay": 0, "next": []
+    },
+    "Nav_StageLoading": {
+      "recognition": {
+        "type": "OCR",
+        "param": {
+          "expected": ["正在加载|加载中|正在载入|载入中|[Ll][Oo][Aa][Dd][Ii][Nn][Gg]|^\\s*(?:100|[0-9]{1,2})\\s*[%％]\\s*$"],
+          "roi": [140, 110, 867, 535],
+          "threshold": 0.75
+        }
+      },
+      "action": {"type": "DoNothing"},
+      "next": [],
+      "post_delay": 0
+    },
     "Nav_StageOverlay": {
       "recognition": {
         "type": "Or",
@@ -5692,6 +5738,7 @@
             "navigation/scroll/town6-24.png",
             "navigation/scroll/town6-25.png"
           ],
+          "threshold": 0.83,
           "roi": [
             50,
             120,

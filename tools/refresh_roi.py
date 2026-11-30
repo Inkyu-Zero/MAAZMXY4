@@ -85,6 +85,32 @@ def pending(node) -> int:
     return 0
 
 
+def write_generated_pipeline(path: Path, nodes: dict) -> None:
+    """Keep upstream percentage fields in pipeline_src and emit their runtime pixels."""
+    from copy import deepcopy
+    source = path.parent.parent / "pipeline_src" / path.name
+    if source.is_file():
+        def preserve_units(value, previous):
+            if isinstance(value, dict) and isinstance(previous, dict):
+                for key, item in value.items():
+                    old = previous.get(key)
+                    if (key in ("roi", "target") and isinstance(item, list) and len(item) == 4
+                            and isinstance(old, list) and len(old) == 4):
+                        value[key] = [f"{px * 100 / base:.1f}%"
+                                      if isinstance(unit, str) and PERCENT.match(unit) and isinstance(px, int) else px
+                                      for px, unit, base in zip(item, old, (BASE_W, BASE_H, BASE_W, BASE_H))]
+                    else:
+                        preserve_units(item, old)
+            elif isinstance(value, list) and isinstance(previous, list):
+                for item, old in zip(value, previous):
+                    preserve_units(item, old)
+        nodes = deepcopy(nodes)
+        preserve_units(nodes, json.loads(source.read_bytes()))
+        source.write_text(json.dumps(nodes, ensure_ascii=False, indent=2) + "\n", encoding="utf8", newline="\n")
+        walk(nodes, BASE_W, BASE_H)
+    path.write_text(json.dumps(nodes, ensure_ascii=False, indent=2) + "\n", encoding="utf8", newline="\n")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="百分比 roi -> 像素")
     parser.add_argument("--check", action="store_true", help="只检查，不写回")

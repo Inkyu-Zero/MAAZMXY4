@@ -92,6 +92,8 @@ def compile_library(bank, root=ROOT):
                 if not thresholds:
                     raise ValueError('Empty template thresholds: ' + name)
                 part['threshold'] = thresholds[min(index, len(thresholds) - 1)]
+            if template in bank.get('landmark_thresholds', {}):
+                part['threshold'] = bank['landmark_thresholds'][template]
             alternatives.append(dict(recognition=dict(type='TemplateMatch', param=part)))
             if template in geometry:
                 roi = landmark_fast_roi(part.get('roi'), geometry[template])
@@ -143,7 +145,8 @@ def build(root=ROOT):
     from mainline_tasks import stages, names
     bank['routines']['stages'].update({names(stage)['target']:stage['town'] for stage in stages(root)})
     nodes = compile_library(bank, root)
-    write(root / 'assets/resource/base/pipeline/navigation.json', nodes)
+    from refresh_roi import write_generated_pipeline
+    write_generated_pipeline(root / 'assets/resource/base/pipeline/navigation.json', nodes)
     write(root / 'agent/data/navigation/routines.json', bank['routines'])
     return nodes
 

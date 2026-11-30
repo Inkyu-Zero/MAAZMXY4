@@ -36,7 +36,10 @@ PYTHON_REQUIRED = (
     'DLLs/_tkinter.pyd', 'DLLs/tcl86t.dll', 'DLLs/tk86t.dll',
     'tcl/tcl8.6/init.tcl', 'tcl/tk8.6/tk.tcl',
     'voyage-site/onnxruntime/__init__.py', 'voyage-site/scipy/__init__.py',
-    'voyage-site/win32/win32api.pyd', 'voyage-site/pywin32.pth',
+    'Lib/site-packages/winrt/windows/ui/notifications/__init__.py',
+    'voyage-site/dxcam/__init__.py', 'voyage-site/comtypes/__init__.py',
+    'Lib/site-packages/win32/win32api.pyd', 'Lib/site-packages/pywin32.pth',
+    'Lib/site-packages/pywin32_system32/pywintypes312.dll',
 )
 REQUIRED = list(PYTHON_REQUIRED)
 
@@ -47,11 +50,13 @@ PROBE = (
     "tkinter.Tcl()\n"
     "import site; from pathlib import Path\n"
     "site.addsitedir(str(Path(sys.executable).parent / 'voyage-site'))\n"
-    "import onnxruntime, win32api, win32process, win32gui; from scipy.ndimage import binary_dilation\n"
+    "import dxcam, onnxruntime, win32api, win32process, win32gui; from scipy.ndimage import binary_dilation\n"
     "from maa.agent.agent_server import AgentServer\n"
     "from maa.toolkit import Toolkit\n"
     "from maa.custom_action import CustomAction\n"
     "from maa.custom_recognition import CustomRecognition\n"
+    "from winrt.windows.ui.notifications import ToastNotificationManager\n"
+    "from winrt.windows.data.xml.dom import XmlDocument\n"
     # Alchemy imports OpenCV lazily; importing jzld alone misses this dependency.
     "image = numpy.arange(25, dtype=numpy.float32).reshape(5, 5)\n"
     "assert float(cv2.matchTemplate(image, image, cv2.TM_CCOEFF_NORMED)[0, 0]) > .99\n"

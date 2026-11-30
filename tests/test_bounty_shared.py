@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import sys
+import shutil
 import tempfile
 import unittest
 
@@ -76,6 +77,7 @@ class SharedBountyTests(unittest.TestCase):
             paths += ['assets/resource/base/pipeline/'+t['name']+'.json' for t in self.tasks]
             for rel in paths:
                 out=root/rel;out.parent.mkdir(parents=True,exist_ok=True);out.write_bytes((ROOT/rel).read_bytes())
+            shutil.copytree(self.base.parent/'pipeline_src', root/'assets/resource/base/pipeline_src')
             build(root)
             for rel in paths[3:]+['assets/resource/base/pipeline/bounty_common.json']:
                 self.assertEqual(json.loads((ROOT/rel).read_text(encoding='utf8')),json.loads((root/rel).read_text(encoding='utf8')))
