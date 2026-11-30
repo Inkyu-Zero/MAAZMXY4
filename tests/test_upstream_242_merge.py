@@ -1,6 +1,7 @@
 """Integration boundaries introduced by upstream 2.4.2; no OS input or app launch."""
 import importlib.util
 import json
+import os
 from pathlib import Path
 import sys
 from types import ModuleType, SimpleNamespace
@@ -52,6 +53,30 @@ class UpstreamMergeTests(unittest.TestCase):
         import setup_runtime, runtime_check
         self.assertIn('PIL',setup_runtime.SITE_PACKAGES)
         self.assertIn('Lib/site-packages/PIL/_imaging.pyd',runtime_check.REQUIRED)
+
+    @unittest.skipUnless(os.environ.get('NAVIGATION_NATIVE_TESTS') == '1', 'needs Maa Python binding')
+    def test_alchemy_restores_raw_mode_without_reconfiguring_short_side(self):
+        import jzld_action
+        import view_scale
+
+        for fail in (False, True):
+            with self.subTest(fail=fail), patch.object(view_scale, '_DONE', set()):
+                controller = Mock()
+                controller.post_screencap.return_value.get.return_value = None
+                context = SimpleNamespace(tasker=SimpleNamespace(controller=controller))
+                def play(action, ctx, args):
+                    jzld_action._grab(ctx)
+                    jzld_action._grab(ctx)
+                    if fail:
+                        raise RuntimeError('synthetic failure')
+                    return True
+                self.assertTrue(view_scale.ensure_view_scale(controller))
+                with patch.object(jzld_action.JzldRun, '_run_impl', play), patch.object(jzld_action, '_log'):
+                    self.assertEqual(jzld_action.JzldRun().run(context, None), not fail)
+                self.assertTrue(view_scale.ensure_view_scale(controller))
+                controller.set_screenshot_target_short_side.assert_called_once_with(720)
+                self.assertEqual([c.args for c in controller.set_screenshot_use_raw_size.call_args_list],
+                                 [(False,), (True,), (False,)])
 
     def cursor_module(self):
         modules={name:ModuleType(name) for name in ('maa','maa.agent','maa.agent.agent_server','maa.custom_action')}
