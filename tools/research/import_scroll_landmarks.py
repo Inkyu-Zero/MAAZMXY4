@@ -118,7 +118,7 @@ def generate(source,root=ROOT):
         # The previous right/bottom bounds clipped these visible landmarks.
         roi=[500,140,500,460] if axis=='x' else [160,350,880,225]
         anchor_node='GameManagement_'+town+'_Terrain'
-        nodes[anchor_node]=dict(recognition=dict(type='TemplateMatch',param=dict(template=anchors,roi=roi)),action=dict(type='DoNothing'),next=[])
+        nodes[anchor_node]=dict(recognition=dict(type='TemplateMatch',param=dict(template=anchors,roi=roi,threshold=.83)),action=dict(type='DoNothing'),next=[])
         drag_node='GameManagement_'+town+'_Drag'
         nodes[drag_node]=dict(recognition=dict(type='And',param=dict(all_of=['Nav_TaskMap','GameManagement_NormalMap',anchor_node,'Result_NoRevivePrompt'],box_index=2)),
             action=dict(type='Swipe',param=dict(begin=True,end=True,end_offset=[-440,0,0,0] if axis=='x' else [0,-280,0,0],duration=450)),
