@@ -453,6 +453,9 @@ public sealed class GameManagementService : IDisposable
                 lock (_sync) pending = _schedule.PendingReason != null || _manualRestart;
                 if (pending) await OperateAsync("restart", true, token, execute);
                 WriteProgress(run, plan, completed, limit, "running");
+                // Managed rounds are separate Maa jobs. Mark the continuation
+                // so task-start preparation runs once for the queue item.
+                if (completed == 1) TaskScriptPlan.Parameters(pipeline, entry)["skip_task_start_mind"] = true;
                 var status = await TaskRecovery.RunAsync(_processor, entry, pipeline.ToJsonString(), profile, execute, token, Options, _verifiedTarget);
                 token.ThrowIfCancellationRequested();
                 if (status != MaaJobStatus.Succeeded)

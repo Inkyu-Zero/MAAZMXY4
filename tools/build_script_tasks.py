@@ -122,9 +122,22 @@ def build(root=ROOT):
 
 def configure_box_speed(root=ROOT, order=None):
     from task_catalog import task_catalog
-    supported={task['entry'] for task in task_catalog(root,bindings={}) if task['management_profile'] or task['input_only']}
+    catalog=task_catalog(root,bindings={})
+    supported={task['entry'] for task in catalog if task['management_profile'] or task['input_only']}
+    combat={task['entry'] for task in catalog if (task['management_profile'] or {}).get('parameters',{}).get('round_flow')}
     path=root/'assets/interface.json'
     interface=json.loads(path.read_text(encoding='utf8'))
+    def setting(**values):
+        return {'脚本任务设置':dict(action=dict(param=dict(custom_action_param=values)))}
+
+    interface['option']['战前心法']=dict(type='select', default_case='不检查',
+        description='原任务战斗流程可在任务开始或每次进关前切换背包心法。选中后核对一次，未确认时再试一次。',
+        cases=[dict(name='不检查', pipeline_override=setting(mind_method_mode='off')),
+               dict(name='任务开始时检查', option=['目标心法'], pipeline_override=setting(mind_method_mode='task_start')),
+               dict(name='进入关卡前检查', option=['目标心法'], pipeline_override=setting(mind_method_mode='before_entry'))])
+    interface['option']['目标心法']=dict(type='select', default_case='第一心法',
+        cases=[dict(name=name, pipeline_override=setting(mind_method_slot=slot))
+               for slot,name in enumerate(('第一心法','第二心法'),1)])
     cases=[]
     for speed in (1,2):
         cases.append(dict(name='1 倍（默认）' if speed==1 else '2 倍',pipeline_override={
@@ -137,6 +150,8 @@ def configure_box_speed(root=ROOT, order=None):
         options=[name for name in task.get('option',[]) if name!='盒子与脚本倍速']
         options.insert(1 if options and options[0] in ('挂机模式','持续播放') else 0,'盒子与脚本倍速')
         task['option']=options
+        if task['entry'] in combat and '战前心法' not in options:
+            options.append('战前心法')
         if task['entry']=='GenericScriptPlayback':
             task['description']=task['description'].replace('全程不截图、不识别，实时预览暂停',
                 '回放期间不截图、不识别，实时预览暂停；倍速切换仅发送两次按键，不截图核验')

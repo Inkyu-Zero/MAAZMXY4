@@ -13,7 +13,7 @@ public static class ScriptTaskExecution
 {
     public static async Task<MaaJobStatus> RunAsync(MaaProcessor processor, string? name, string? entry, string? overrides,
         Func<string?, string?, CancellationToken, Task<MaaJobStatus>> execute, Action stopOnFailure, CancellationToken token,
-        NativeBoxSpeedSession? speedSession = null)
+        NativeBoxSpeedSession? speedSession = null, bool taskContinuation = false)
     {
         async Task<MaaJobStatus> RunNativeAsync(string? nativeEntry, string? parameters)
         {
@@ -26,6 +26,13 @@ public static class ScriptTaskExecution
         try
         {
             overrides = TaskScriptPlan.NormalizeRepeatLimits(overrides ?? "{}", entry);
+            var effective = TaskRecoveryPolicy.MergePipelineOverrides(overrides);
+            if (taskContinuation && effective["脚本任务设置"]?["action"]?["param"]?["custom_action_param"] is JsonObject settings
+                && settings["mind_method_mode"]?.GetValue<string>() == "task_start")
+            {
+                settings["mind_method_mode"] = "off";
+                overrides = effective.ToJsonString();
+            }
             JsonObject plan;
             // The returned plan owns managed JSON; its read-only worker has no
             // role during navigation, playback, retry, or recovery.
@@ -34,7 +41,7 @@ public static class ScriptTaskExecution
                 plan = (await library.CallAsync("execution_plan", new JsonObject
                 {
                     ["name"] = name, ["entry"] = entry,
-                    ["overrides"] = TaskRecoveryPolicy.MergePipelineOverrides(overrides),
+                    ["overrides"] = effective,
                     ["report_unbound"] = true
                 }, token)).AsObject();
             }

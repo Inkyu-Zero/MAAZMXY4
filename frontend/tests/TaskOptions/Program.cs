@@ -104,6 +104,21 @@ internal static class Program
         root.Idle=false;Dispatcher.UIThread.RunJobs();
         Check(!continuous.IsEffectivelyEnabled && !repeat.IsEffectivelyEnabled,"Running locks task options");
         Check(saves>0,"Changes flow through the host save callback");
+        root.Idle=true;
+        var combat = new MaaInterface.MaaInterfaceTask { Entry="Arena", Name="竞技场",
+            Option=[new() { Name="战前心法", Index=0 }] };
+        Set(item,"_interfaceItem",combat);
+        panel.Children.Clear(); generator.GenerateCommonPanelContent(panel,item); Draw(window);
+        var mode = panel.GetVisualDescendants().OfType<ComboBox>().Single();
+        mode.SelectedIndex=1; Draw(window);
+        var slot=panel.GetVisualDescendants().OfType<ComboBox>().Single(box=>box!=mode);
+        slot.SelectedIndex=1; Draw(window);
+        Check(combat.Option[0].SubOptions!.Single().Index==1,"Selected second mind method is saved");
+        mode.SelectedIndex=2; Draw(window);
+        Check(panel.GetVisualDescendants().OfType<ComboBox>().Single(box=>box!=mode).SelectedIndex==1,
+            "Changing timing retains the selected mind method");
+        mode.SelectedIndex=0; Draw(window);
+        Check(panel.GetVisualDescendants().OfType<ComboBox>().Single()==mode,"Disabled mode hides the target slot");
         var pureProcessor=Empty<MaaProcessor>();Set(pureProcessor,"_inputOnlyPlayback",true);
         Check(pureProcessor.GetTaskerAsync().GetAwaiter().GetResult()==null,"Pure playback cannot initialize a capture controller");
         pureProcessor.MeasureScreencapPerformanceAsync(CancellationToken.None).GetAwaiter().GetResult();

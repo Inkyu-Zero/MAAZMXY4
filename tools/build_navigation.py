@@ -92,6 +92,8 @@ def compile_library(bank, root=ROOT):
                 if not thresholds:
                     raise ValueError('Empty template thresholds: ' + name)
                 part['threshold'] = thresholds[min(index, len(thresholds) - 1)]
+            if template in bank.get('landmark_thresholds', {}):
+                part['threshold'] = bank['landmark_thresholds'][template]
             alternatives.append(dict(recognition=dict(type='TemplateMatch', param=part)))
             if template in geometry:
                 roi = landmark_fast_roi(part.get('roi'), geometry[template])

@@ -32,7 +32,7 @@ class MainlineTasksTests(unittest.TestCase):
             self.assertEqual(task['entry'],names(stage)['entry'])
             self.assertIs(task['default_add'],False)
             self.assertEqual(task['group'],[stage['province']])
-            self.assertEqual(task['option'],['挂机模式','盒子与脚本倍速','刷取次数','战斗录制内容','失败自动重试'])
+            self.assertEqual(task['option'],['挂机模式','盒子与脚本倍速','刷取次数','战斗录制内容','失败自动重试','战前心法'])
         for task in self.interface['task']:
             if task['name'] in LEGACY_STAGES:
                 stage=next(s for s in self.stages if s['id']==LEGACY_STAGES[task['name']])

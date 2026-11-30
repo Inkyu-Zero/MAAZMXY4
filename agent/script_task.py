@@ -202,7 +202,8 @@ def begin_round(context, parameters, state, *, frame=None):
         # node; do not invent a second options store or a task-name whitelist.
         settings = context.get_node_data(parameters.get('settings_node', '脚本任务设置'))
         for key, value in custom_parameters(settings or {}).items():
-            if key in ('exit_mode', 'failure_retry', 'recovery', 'afk_mode','box_speed','box_speed_proof'):
+            if key in ('exit_mode', 'failure_retry', 'recovery', 'afk_mode','box_speed','box_speed_proof',
+                       'mind_method_mode', 'mind_method_slot'):
                 parameters[key] = deepcopy(value)
     reference = parameters.get('file', '@task')
     if reference == '@task':
@@ -499,7 +500,7 @@ def mark_battle_failure(state):
 
 
 def enter_stage(context, state, navigator):
-    """One entry and bounded loading; confirm common gameplay, not stage identity."""
+    """Bound missed entries and unknown frames; a visible loader may take any duration."""
     flow = state['parameters']['round_flow']
     target = state['parameters']['navigation']['target_node']
     scene = flow['scene_node']
@@ -507,7 +508,13 @@ def enter_stage(context, state, navigator):
         navigate_round(context, state, navigator)
         if not navigator.perform(target, center=True):
             raise NavigationError('进关操作未确认。', reason='transition_failed')
-        end = navigator.clock() + flow.get('load_timeout_ms', 15000) / 1000
+        # The map navigation budget ends with its click. A confirmed loading
+        # screen has no navigation work to do and remains manually cancellable.
+        navigator.deadline = None
+        window = flow.get('load_timeout_ms', 15000) / 1000
+        end = navigator.clock() + window
+        loading = False
+        unknown_frames = 0
         resumed = False
         while True:
             navigator._check()
@@ -544,11 +551,20 @@ def enter_stage(context, state, navigator):
             if navigator.clock() >= end:
                 # Recognition itself may cross the deadline. Decide whether
                 # to retry here, after all blockers, before declaring failure.
-                if attempt < 2 and navigator.recognize(target).hit:
+                if navigator.recognize('Nav_StageLoading').hit:
+                    if not loading:
+                        navigator.log('进关读条仍在加载，等待进入战斗，可手动停止。')
+                    loading = True
+                    unknown_frames = 0
+                    end = navigator.clock() + window
+                elif attempt < 2 and navigator.recognize(target).hit:
                     navigator.log('进关等待超时，入口仍在，使用当前截图完成剩余进关重试。')
                     break
-                raise NavigationError('进关后未识别到通用战斗界面。', reason='transition_failed')
-            navigator.refresh_after_wait(200)
+                else:
+                    unknown_frames += 1
+                    if unknown_frames >= 3:
+                        raise NavigationError('进关后未识别到通用战斗界面或加载读条。', reason='transition_failed')
+            navigator.refresh_after_wait(1000 if loading else 200)
 
 
 def finish_round(context, state, navigator):
@@ -628,6 +644,41 @@ def missing_victory(state):
     return False
 
 
+def switch_mind_method(state, navigator):
+    slot = state['parameters'].get('mind_method_slot', 1)
+    if type(slot) is not int or slot not in (1, 2):
+        raise ValueError('目标心法必须是第一或第二心法。')
+    suffix, label = ('First', '第一心法') if slot == 1 else ('Second', '第二心法')
+    # Visiting the bag has its own destination and retry budget. Share the
+    # current image on entry; bag inputs invalidate the stage's old matches.
+    routine = dict(navigator.routine, kind='screen', targets=['profile'], destination='profile')
+    visit = Navigator(navigator.context, routine, capture=navigator.capture, check=navigator.check,
+                      input_check=navigator.input_check, log=navigator.log, clock=navigator.clock,
+                      wait=navigator.wait, frame=navigator.image)
+    visit.before_input = navigator.before_input
+    navigator.invalidate()
+    visit.run()
+    select = 'Nav_SelectMind' + suffix
+    confirmed = False
+    for attempt in range(2):
+        if not visit.recognize(select).hit:
+            break
+        visit.log(('切换至' if attempt == 0 else '未确认选中，重试切换至') + label)
+        visit.perform(select)
+        confirmed = visit.recognize('Nav_Mind' + suffix + 'Active').hit
+        if confirmed:
+            break
+    close = 'Nav_Close_profile'
+    closed = visit.recognize(close).hit and visit.perform(close)
+    if confirmed and closed:
+        return True
+    message = ('未能关闭背包，请检查当前画面。' if confirmed else
+               '未确认选中' + label + '，请检查该角色是否已解锁目标心法。')
+    visit.log(message)
+    write_status(state, 'fatal', 'mind_method_unconfirmed', message=message)
+    return False
+
+
 def run_compact_round(context, parameters, state, node_name):
     # Pipeline's entry recognition already captured this frame. No input has
     # occurred since; use it for recording layout and navigation preflight.
@@ -646,12 +697,23 @@ def run_compact_round(context, parameters, state, node_name):
         if type(limit) is not int or not 1 <= limit <= 4294967295:
             raise ValueError('刷取次数无效。')
         _override(context, {node_name: {'max_hit': limit}})
+    mode = parameters.get('mind_method_mode', 'off')
+    if mode not in ('off', 'task_start', 'before_entry'):
+        raise ValueError('战前心法检查方式无效。')
+    first_entry = (mode == 'task_start' and not parameters.get('skip_task_start_mind')
+                   and context.get_hit_count(node_name) <= 1)
     while True:
         state['victory_observed'] = False
         navigator.routine['targets'] = ['task_destination']
         navigator.deadline = None
         navigator.attempts.clear()
         navigator.steps = 0
+        if first_entry or mode == 'before_entry':
+            if not switch_mind_method(state, navigator):
+                return False
+            if first_entry:
+                state['task_start_mind_confirmed'] = True
+                first_entry = False
         if enter_stage(context, state, navigator):
             # Reuse the existing action implementation in this Agent. Native
             # run_action fabricates recognition id 0, which cannot construct a

@@ -143,6 +143,7 @@ public static class TaskRecovery
         private TaskProcessIdentity? _target;
         private IntPtr _window;
         private readonly TaskRecordingRevision _revision = new();
+        private bool _taskStartMindConfirmed;
         private TaskWindowSize _clientSize = new(1147, 720);
         private TaskWindowIdentity? _windowIdentity;
 
@@ -198,6 +199,7 @@ public static class TaskRecovery
             parameters["run_id"] = runId;
             parameters["instance_id"] = processor.InstanceId;
             parameters["status_path"] = statusPath;
+            if (!resume && _taskStartMindConfirmed) parameters["skip_task_start_mind"] = true;
             _revision.Apply(parameters);
             MaaJobStatus status;
             try
@@ -244,7 +246,10 @@ public static class TaskRecovery
             if (checkpoint == null) return TaskAttempt.Fatal("本轮状态格式无效。");
             var result = TaskRecoveryPolicy.ReadCheckpoint(checkpoint, runId, processor.InstanceId, resume);
             if (TaskRecoveryPolicy.CheckpointBelongsTo(checkpoint, runId, processor.InstanceId))
+            {
                 _revision.Observe(checkpoint);
+                _taskStartMindConfirmed |= checkpoint["task_start_mind_confirmed"]?.GetValue<bool>() == true;
+            }
             if ((result.Status is TaskAttemptStatus.Success or TaskAttemptStatus.Ready) && status != MaaJobStatus.Succeeded)
                 return TaskAttempt.Fatal("原生任务未成功结束，未计入完成次数。");
             if (result.Status == TaskAttemptStatus.Recoverable && result.Reason == "window_lost" && !IsLostTarget())
