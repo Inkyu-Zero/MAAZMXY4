@@ -21,6 +21,26 @@ internal static class Program
             if (args[1] == "slow-cleanup") await Task.Delay(2800);
             return 0;
         }
+        using (var old = new ScriptStudioClient(Path.GetTempPath()))
+        using (var current = new ScriptStudioClient(Path.GetTempPath()))
+        {
+            var previous = ScriptStudioGuard.BeginCapture(old);
+            previous.Dispose();
+            using (var nextTake = ScriptStudioGuard.BeginCapture(old))
+            {
+                previous.Dispose();
+                if (!ScriptStudioGuard.IsCapturing) throw new Exception("An old page released the next take");
+            }
+            using var active = ScriptStudioGuard.BeginCapture(current);
+            old.Dispose();
+            ScriptStudioGuard.Disconnect(old);
+            if (!ScriptStudioGuard.IsCapturing) throw new Exception("Old process exit released another worker");
+            try { ScriptStudioGuard.BeginCapture(current); throw new Exception("Concurrent recording allowed"); }
+            catch (InvalidOperationException) { }
+            current.Dispose();
+            if (ScriptStudioGuard.IsCapturing) throw new Exception("Disposing actual owner failed");
+            Console.WriteLine("PASS recording ownership across delayed callbacks and disposal");
+        }
         var failed = 0;
         foreach (var mode in new[] { "eof", "invalid", "application-error", "slow-cleanup" })
         {
@@ -37,7 +57,7 @@ internal static class Program
                 using var worker = Process.Start(info)!;
                 using var client = new ScriptStudioClient(Path.GetTempPath(), shutdownTimeoutMs: mode == "slow-cleanup" ? 10000 : 2500);
                 typeof(ScriptStudioClient).GetField("_process", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(client, worker);
-                ScriptStudioGuard.BeginCapture();
+                using var owner = ScriptStudioGuard.BeginCapture(client);
                 Exception? caught = null;
                 try { await client.CallAsync("capture_status"); }
                 catch (Exception error) { caught = error; }
@@ -65,7 +85,6 @@ internal static class Program
                 Console.WriteLine("PASS " + mode);
             }
             catch (Exception error) { failed++; Console.WriteLine("FAIL " + mode + ": " + error.Message); }
-            finally { ScriptStudioGuard.EndCapture(); }
         }
         return failed == 0 ? 0 : 1;
     }

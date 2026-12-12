@@ -1,20 +1,19 @@
-"""量一次「整表常驻」到底省了多少拉表时间（与旧策略对照）。
+"""Compare repeated DP starts on an isolated sample rotating through seven roles.
 
-线上一个任务里连打多局，角色每局随机。旧策略（累计 > 40 万就清表）几乎等于
-每局都重建；新策略整表常驻，7 个角色各付一次。这里用同一串角色序跑两遍对比。
-
-用法：python tools/measure_table_warm.py [局数]   默认 14 局（7 角色各出现两次）
+Usage: python tools/measure_table_warm.py [number of games]
 """
 from __future__ import annotations
 
 import os
 import sys
 import time
+from pathlib import Path
+import tempfile
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from agent import adventure_logic as logic  # noqa: E402
-from tools import simulate_adventure as sim  # noqa: E402
 
 OLD_THRESHOLD = 400_000  # 旧 EXACT_RESET_THRESHOLD，仅用于对比
 
@@ -26,17 +25,21 @@ def run(rounds: int, old_policy: bool) -> tuple:
     logic.reset_exact_memo()
     total = 0.0
     rows = []
-    for i, name in enumerate(order):
-        if old_policy:
-            if len(logic._exact_memo) > OLD_THRESHOLD:
-                logic._exact_memo.clear()
-                logic._exact_states = 0
-        t0 = time.time()
-        logic.choose(sim.DECK.events, "冒险前没好武器",
-                     dict(logic.CHARACTERS[name]), question=0)
-        dt = time.time() - t0
-        total += dt
-        rows.append((i + 1, name, dt, logic.exact_stats()[0]))
+    events = logic.load_events()
+    with tempfile.TemporaryDirectory(prefix="adventure-bench-") as directory:
+        for i, name in enumerate(order):
+            if old_policy and logic.exact_stats()[0] > OLD_THRESHOLD:
+                logic.reset_exact_memo()
+            logic.maybe_reset_exact_memo(name)
+            cache = str(Path(directory)/(name + ".pk.gz"))
+            with patch.object(logic, "_exact_cache_file", return_value=cache):
+                t0 = time.perf_counter()
+                logic.choose(events, "冒险前没好武器", dict(logic.CHARACTERS[name]), question=0)
+                dt = time.perf_counter() - t0
+                if not old_policy:
+                    logic.save_exact_cache()
+            total += dt
+            rows.append((i + 1, name, dt, logic.exact_stats()[0]))
     return total, rows
 
 
@@ -44,8 +47,8 @@ def main() -> None:
     rounds = int(sys.argv[1]) if len(sys.argv) > 1 else 14
     print(f"角色序：{' -> '.join(sorted(logic.CHARACTERS))} 循环，共 {rounds} 局\n")
 
-    for label, old in (("旧策略（>40 万就清表 = 每局重建）", True),
-                       ("新策略（整表常驻，7 角色各付一次）", False)):
+    for label, old in (("对照（不写磁盘缓存）", True),
+                       ("当前策略（按角色复用磁盘缓存）", False)):
         total, rows = run(rounds, old)
         print(f"=== {label} ===")
         for i, name, dt, st in rows:

@@ -32,10 +32,10 @@
       "type": "ColorMatch",
       "param": {
         "roi": [
-          471,
-          142,
-          2,
-          2
+          466,
+          138,
+          11,
+          10
         ],
         "method": 4,
         "lower": [
@@ -62,10 +62,10 @@
       "type": "ColorMatch",
       "param": {
         "roi": [
-          418,
-          160,
-          2,
-          2
+          414,
+          156,
+          10,
+          10
         ],
         "method": 4,
         "lower": [
@@ -92,10 +92,10 @@
       "type": "ColorMatch",
       "param": {
         "roi": [
-          692,
-          30,
-          2,
-          2
+          686,
+          26,
+          14,
+          10
         ],
         "method": 4,
         "lower": [
@@ -123,10 +123,10 @@
       "param": {
         "template": "navigation/templates/daily-expanded/world.png",
         "roi": [
-          338,
-          14,
-          67,
-          73
+          334,
+          10,
+          75,
+          81
         ],
         "method": 5
       }
@@ -142,10 +142,10 @@
       "type": "ColorMatch",
       "param": {
         "roi": [
-          403,
-          70,
-          2,
-          2
+          399,
+          66,
+          10,
+          10
         ],
         "method": 4,
         "lower": [
@@ -173,10 +173,10 @@
       "param": {
         "template": "navigation/templates/daily-expanded/bottom-backpack.png",
         "roi": [
-          411,
-          644,
-          60,
-          74
+          406,
+          640,
+          70,
+          80
         ],
         "method": 5
       }
@@ -192,10 +192,10 @@
       "type": "ColorMatch",
       "param": {
         "roi": [
-          448,
-          697,
-          2,
-          2
+          443,
+          693,
+          11,
+          10
         ],
         "method": 4,
         "lower": [
@@ -223,10 +223,10 @@
       "param": {
         "template": "navigation/templates/daily-expanded/daily-menu.png",
         "roi": [
-          416,
-          183,
-          77,
-          78
+          411,
+          179,
+          87,
+          86
         ],
         "method": 5
       }
@@ -242,10 +242,10 @@
       "type": "ColorMatch",
       "param": {
         "roi": [
-          457,
-          233,
-          2,
-          2
+          451,
+          229,
+          11,
+          10
         ],
         "method": 4,
         "lower": [
@@ -272,10 +272,10 @@
       "type": "ColorMatch",
       "param": {
         "roi": [
-          237,
-          405,
-          2,
-          2
+          233,
+          401,
+          10,
+          10
         ],
         "method": 4,
         "lower": [
@@ -302,10 +302,10 @@
       "type": "ColorMatch",
       "param": {
         "roi": [
-          236,
-          184,
-          2,
-          2
+          232,
+          180,
+          10,
+          10
         ],
         "method": 4,
         "lower": [
@@ -332,10 +332,10 @@
       "type": "ColorMatch",
       "param": {
         "roi": [
-          239,
-          297,
-          2,
-          2
+          235,
+          293,
+          10,
+          10
         ],
         "method": 4,
         "lower": [
@@ -362,10 +362,10 @@
       "type": "ColorMatch",
       "param": {
         "roi": [
-          528,
-          568,
-          2,
-          2
+          523,
+          564,
+          11,
+          10
         ],
         "method": 4,
         "lower": [
@@ -392,10 +392,10 @@
       "type": "ColorMatch",
       "param": {
         "roi": [
-          804,
-          143,
-          2,
-          2
+          797,
+          139,
+          16,
+          10
         ],
         "method": 4,
         "lower": [
@@ -422,10 +422,10 @@
       "type": "ColorMatch",
       "param": {
         "roi": [
-          882,
-          162,
-          2,
-          2
+          874,
+          158,
+          18,
+          10
         ],
         "method": 4,
         "lower": [
@@ -511,10 +511,10 @@
               "param": {
                 "template": "navigation/templates/daily-expanded/menu-arhat.png",
                 "roi": [
-                  290,
-                  175,
-                  135,
-                  170
+                  286,
+                  171,
+                  143,
+                  178
                 ],
                 "method": 5
               }
@@ -587,10 +587,10 @@
               "param": {
                 "template": "navigation/templates/daily-expanded/menu-arena.png",
                 "roi": [
-                  370,
-                  175,
-                  479,
-                  255
+                  364,
+                  171,
+                  492,
+                  263
                 ],
                 "method": 5
               }
@@ -677,10 +677,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  97,
-                  36,
-                  2,
-                  2
+                  94,
+                  32,
+                  10,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -703,10 +703,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  486,
-                  619,
-                  2,
-                  2
+                  481,
+                  615,
+                  11,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -730,10 +730,10 @@
               "param": {
                 "template": "navigation/templates/login/logo.png",
                 "roi": [
-                  33,
-                  25,
-                  251,
-                  152
+                  29,
+                  21,
+                  259,
+                  160
                 ],
                 "method": 5
               }
@@ -746,10 +746,10 @@
               "param": {
                 "template": "navigation/templates/login/start-game.png",
                 "roi": [
-                  461,
-                  600,
-                  214,
-                  69
+                  457,
+                  596,
+                  225,
+                  77
                 ],
                 "method": 5
               }
@@ -775,10 +775,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  632,
-                  94,
-                  2,
-                  2
+                  626,
+                  90,
+                  14,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -802,10 +802,10 @@
               "param": {
                 "template": "navigation/templates/saves/title.png",
                 "roi": [
-                  476,
-                  86,
-                  190,
-                  57
+                  471,
+                  82,
+                  200,
+                  65
                 ],
                 "method": 5
               }
@@ -832,10 +832,10 @@
               "param": {
                 "template": "navigation/templates/world/sumeru-entry.png",
                 "roi": [
-                  522,
-                  277,
-                  106,
-                  78
+                  516,
+                  273,
+                  117,
+                  86
                 ],
                 "method": 1,
                 "threshold": 0.03
@@ -849,10 +849,10 @@
               "param": {
                 "template": "navigation/templates/world/landmark-05.png",
                 "roi": [
-                  278,
-                  375,
-                  179,
-                  116
+                  274,
+                  371,
+                  187,
+                  124
                 ],
                 "method": 1,
                 "threshold": 0.03
@@ -879,10 +879,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  517,
-                  107,
-                  2,
-                  2
+                  512,
+                  103,
+                  11,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -906,10 +906,10 @@
               "param": {
                 "template": "navigation/templates/activity/title.png",
                 "roi": [
-                  492,
-                  47,
-                  200,
-                  62
+                  486,
+                  43,
+                  212,
+                  70
                 ],
                 "method": 5
               }
@@ -935,10 +935,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  583,
-                  47,
-                  2,
-                  2
+                  577,
+                  43,
+                  14,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -962,10 +962,10 @@
               "param": {
                 "template": "navigation/templates/profile/title.png",
                 "roi": [
-                  469,
-                  41,
-                  214,
-                  55
+                  463,
+                  37,
+                  226,
+                  63
                 ],
                 "method": 5
               }
@@ -991,10 +991,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  553,
-                  96,
-                  2,
-                  2
+                  548,
+                  92,
+                  11,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -1018,10 +1018,10 @@
               "param": {
                 "template": "navigation/templates/treasure/title.png",
                 "roi": [
-                  522,
-                  88,
-                  106,
-                  53
+                  516,
+                  84,
+                  117,
+                  61
                 ],
                 "method": 5
               }
@@ -1047,10 +1047,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  778,
-                  72,
-                  2,
-                  2
+                  771,
+                  68,
+                  16,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -1074,10 +1074,10 @@
               "param": {
                 "template": "navigation/templates/time-boat/title.png",
                 "roi": [
-                  547,
-                  52,
-                  306,
-                  98
+                  541,
+                  48,
+                  318,
+                  106
                 ],
                 "method": 5
               }
@@ -1103,10 +1103,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  483,
-                  128,
-                  2,
-                  2
+                  478,
+                  124,
+                  11,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -1130,10 +1130,10 @@
               "param": {
                 "template": "navigation/templates/theme/title.png",
                 "roi": [
-                  477,
-                  73,
-                  205,
-                  57
+                  471,
+                  69,
+                  217,
+                  65
                 ],
                 "method": 5
               }
@@ -1159,10 +1159,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  470,
-                  160,
-                  2,
-                  2
+                  465,
+                  156,
+                  11,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -1186,10 +1186,10 @@
               "param": {
                 "template": "navigation/templates/hell/title.png",
                 "roi": [
-                  470,
-                  109,
-                  205,
-                  57
+                  465,
+                  105,
+                  214,
+                  65
                 ],
                 "method": 5
               }
@@ -1215,10 +1215,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  504,
-                  160,
-                  2,
-                  2
+                  498,
+                  156,
+                  11,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -1242,10 +1242,10 @@
               "param": {
                 "template": "navigation/templates/arhat/title.png",
                 "roi": [
-                  504,
-                  109,
-                  157,
-                  57
+                  497,
+                  105,
+                  169,
+                  65
                 ],
                 "method": 5
               }
@@ -1271,10 +1271,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  447,
-                  155,
-                  2,
-                  2
+                  442,
+                  151,
+                  11,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -1298,10 +1298,10 @@
               "param": {
                 "template": "navigation/templates/fortune/title.png",
                 "roi": [
-                  447,
-                  97,
-                  253,
-                  60
+                  440,
+                  93,
+                  266,
+                  68
                 ],
                 "method": 5
               }
@@ -1327,10 +1327,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  639,
-                  65,
-                  2,
-                  2
+                  633,
+                  61,
+                  14,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -1354,10 +1354,10 @@
               "param": {
                 "template": "navigation/templates/mount-gather/title.png",
                 "roi": [
-                  432,
-                  59,
-                  288,
-                  53
+                  426,
+                  55,
+                  301,
+                  61
                 ],
                 "method": 5
               }
@@ -1383,10 +1383,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  610,
-                  57,
-                  6,
-                  6
+                  604,
+                  53,
+                  18,
+                  14
                 ],
                 "method": 4,
                 "lower": [
@@ -1409,10 +1409,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  340,
-                  147,
-                  6,
-                  6
+                  335,
+                  143,
+                  14,
+                  14
                 ],
                 "method": 4,
                 "lower": [
@@ -1436,10 +1436,10 @@
               "param": {
                 "template": "navigation/templates/arena/title.png",
                 "roi": [
-                  497,
-                  16,
-                  145,
-                  55
+                  492,
+                  12,
+                  155,
+                  63
                 ],
                 "method": 5
               }
@@ -1452,10 +1452,10 @@
               "param": {
                 "template": "navigation/templates/arena/challenge-instruction.png",
                 "roi": [
-                  322,
-                  141,
-                  247,
-                  37
+                  317,
+                  137,
+                  257,
+                  45
                 ],
                 "method": 5
               }
@@ -1481,10 +1481,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  547,
-                  91,
-                  2,
-                  2
+                  543,
+                  87,
+                  11,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -1507,10 +1507,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  349,
-                  165,
-                  2,
-                  2
+                  345,
+                  161,
+                  10,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -1534,10 +1534,10 @@
               "param": {
                 "template": "navigation/templates/shop/title.png",
                 "roi": [
-                  521,
-                  87,
-                  106,
-                  53
+                  515,
+                  83,
+                  118,
+                  61
                 ],
                 "method": 5
               }
@@ -1550,10 +1550,10 @@
               "param": {
                 "template": "navigation/templates/shop/mystery-tab.png",
                 "roi": [
-                  266,
-                  148,
-                  118,
-                  44
+                  262,
+                  144,
+                  126,
+                  52
                 ],
                 "method": 5
               }
@@ -1579,10 +1579,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  471,
-                  142,
-                  2,
-                  2
+                  466,
+                  138,
+                  11,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -1605,10 +1605,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  528,
-                  568,
-                  2,
-                  2
+                  523,
+                  564,
+                  11,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -1632,10 +1632,10 @@
               "param": {
                 "template": "navigation/templates/time-replay-1/title.png",
                 "roi": [
-                  471,
-                  88,
-                  205,
-                  56
+                  466,
+                  84,
+                  214,
+                  64
                 ],
                 "method": 5
               }
@@ -1648,11 +1648,12 @@
               "param": {
                 "template": "navigation/templates/time-replay-1/page-1.png",
                 "roi": [
-                  528,
-                  568,
-                  42,
-                  42
+                  523,
+                  564,
+                  52,
+                  50
                 ],
+                "threshold": 0.88,
                 "method": 5
               }
             }
@@ -1678,10 +1679,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  587,
-                  583,
-                  2,
-                  2
+                  582,
+                  579,
+                  14,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -1705,10 +1706,10 @@
               "param": {
                 "template": "navigation/templates/time-replay-2/title.png",
                 "roi": [
-                  471,
-                  88,
-                  205,
-                  56
+                  466,
+                  84,
+                  214,
+                  64
                 ],
                 "method": 5
               }
@@ -1721,11 +1722,12 @@
               "param": {
                 "template": "navigation/templates/time-replay-2/page-2.png",
                 "roi": [
-                  572,
-                  568,
-                  42,
-                  42
+                  565,
+                  564,
+                  54,
+                  50
                 ],
+                "threshold": 0.88,
                 "method": 5
               }
             }
@@ -1750,10 +1752,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  418,
-                  160,
-                  2,
-                  2
+                  414,
+                  156,
+                  10,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -1776,10 +1778,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  256,
-                  192,
-                  2,
-                  2
+                  252,
+                  188,
+                  10,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -1803,10 +1805,10 @@
               "param": {
                 "template": "navigation/templates/defend-south/title.png",
                 "roi": [
-                  418,
-                  109,
-                  322,
-                  57
+                  412,
+                  105,
+                  334,
+                  65
                 ],
                 "method": 5
               }
@@ -1819,11 +1821,12 @@
               "param": {
                 "template": "navigation/templates/defend-south/tab-south.png",
                 "roi": [
-                  166,
-                  153,
-                  114,
-                  81
+                  162,
+                  149,
+                  120,
+                  89
                 ],
+                "threshold": 0.93,
                 "method": 5
               }
             }
@@ -1848,10 +1851,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  418,
-                  160,
-                  2,
-                  2
+                  414,
+                  156,
+                  10,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -1874,10 +1877,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  256,
-                  301,
-                  2,
-                  2
+                  252,
+                  297,
+                  10,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -1901,10 +1904,10 @@
               "param": {
                 "template": "navigation/templates/defend-east/title.png",
                 "roi": [
-                  418,
-                  109,
-                  322,
-                  57
+                  412,
+                  105,
+                  334,
+                  65
                 ],
                 "method": 5
               }
@@ -1917,11 +1920,12 @@
               "param": {
                 "template": "navigation/templates/defend-east/tab-east.png",
                 "roi": [
-                  166,
-                  263,
-                  114,
-                  81
+                  162,
+                  259,
+                  120,
+                  89
                 ],
+                "threshold": 0.93,
                 "method": 5
               }
             }
@@ -1947,10 +1951,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  256,
-                  410,
-                  2,
-                  2
+                  252,
+                  406,
+                  10,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -1974,10 +1978,10 @@
               "param": {
                 "template": "navigation/templates/defend-north/title.png",
                 "roi": [
-                  418,
-                  109,
-                  322,
-                  57
+                  412,
+                  105,
+                  334,
+                  65
                 ],
                 "method": 5
               }
@@ -1990,11 +1994,12 @@
               "param": {
                 "template": "navigation/templates/defend-north/tab-north.png",
                 "roi": [
-                  166,
-                  374,
-                  114,
-                  81
+                  162,
+                  370,
+                  120,
+                  89
                 ],
+                "threshold": 0.93,
                 "method": 5
               }
             }
@@ -2019,10 +2024,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  546,
-                  62,
-                  2,
-                  2
+                  541,
+                  58,
+                  11,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -2045,10 +2050,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  99,
-                  142,
-                  2,
-                  2
+                  95,
+                  138,
+                  10,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -2072,10 +2077,10 @@
               "param": {
                 "template": "navigation/templates/bounty/title.png",
                 "roi": [
-                  524,
-                  15,
-                  101,
-                  57
+                  518,
+                  11,
+                  114,
+                  65
                 ],
                 "method": 5
               }
@@ -2088,10 +2093,10 @@
               "param": {
                 "template": "navigation/templates/bounty/daily-tab.png",
                 "roi": [
-                  42,
-                  125,
-                  126,
-                  59
+                  39,
+                  121,
+                  134,
+                  67
                 ],
                 "method": 5
               }
@@ -2117,10 +2122,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  563,
-                  50,
-                  2,
-                  2
+                  557,
+                  46,
+                  11,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -2143,10 +2148,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  80,
-                  54,
-                  2,
-                  2
+                  76,
+                  50,
+                  10,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -2170,10 +2175,10 @@
               "param": {
                 "template": "navigation/templates/alliance/title.png",
                 "roi": [
-                  484,
-                  9,
-                  182,
-                  48
+                  478,
+                  5,
+                  194,
+                  56
                 ],
                 "method": 5
               }
@@ -2186,10 +2191,10 @@
               "param": {
                 "template": "navigation/templates/alliance/overview.png",
                 "roi": [
-                  50,
-                  41,
-                  145,
-                  38
+                  46,
+                  37,
+                  153,
+                  46
                 ],
                 "method": 5
               }
@@ -2215,10 +2220,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  476,
-                  194,
-                  2,
-                  2
+                  471,
+                  190,
+                  11,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -2242,10 +2247,10 @@
               "param": {
                 "template": "navigation/templates/alliance-contribution/title.png",
                 "roi": [
-                  476,
-                  147,
-                  188,
-                  49
+                  471,
+                  143,
+                  198,
+                  57
                 ],
                 "method": 5
               }
@@ -2271,10 +2276,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  473,
-                  161,
-                  2,
-                  2
+                  468,
+                  157,
+                  11,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -2298,10 +2303,10 @@
               "param": {
                 "template": "navigation/templates/alliance-blessing/title.png",
                 "roi": [
-                  473,
-                  112,
-                  187,
-                  51
+                  468,
+                  108,
+                  197,
+                  59
                 ],
                 "method": 5
               }
@@ -2327,10 +2332,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  692,
-                  30,
-                  2,
-                  2
+                  686,
+                  26,
+                  14,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -2353,10 +2358,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  89,
-                  72,
-                  2,
-                  2
+                  85,
+                  68,
+                  10,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -2380,10 +2385,10 @@
               "param": {
                 "template": "navigation/templates/survival-week/title.png",
                 "roi": [
-                  461,
-                  20,
-                  260,
-                  62
+                  455,
+                  16,
+                  272,
+                  70
                 ],
                 "method": 5
               }
@@ -2396,10 +2401,10 @@
               "param": {
                 "template": "navigation/templates/survival-week/weekly-score-label.png",
                 "roi": [
+                  56,
                   60,
-                  64,
-                  151,
-                  35
+                  159,
+                  43
                 ],
                 "method": 5
               }
@@ -2427,10 +2432,10 @@
               "param": {
                 "template": "navigation/templates/survival-question/title.png",
                 "roi": [
-                  461,
-                  20,
-                  260,
-                  62
+                  455,
+                  16,
+                  272,
+                  70
                 ],
                 "method": 5
               }
@@ -2443,10 +2448,10 @@
               "param": {
                 "template": "navigation/templates/survival-question/attributes-label.png",
                 "roi": [
-                  50,
-                  199,
-                  154,
-                  38
+                  46,
+                  195,
+                  162,
+                  46
                 ],
                 "method": 5
               }
@@ -2472,10 +2477,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  490,
-                  89,
-                  2,
-                  2
+                  485,
+                  85,
+                  11,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -2498,10 +2503,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  465,
-                  163,
-                  2,
-                  2
+                  460,
+                  159,
+                  11,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -2525,10 +2530,10 @@
               "param": {
                 "template": "navigation/templates/survival-rewards/title.png",
                 "roi": [
-                  469,
-                  37,
-                  211,
-                  65
+                  463,
+                  33,
+                  223,
+                  73
                 ],
                 "method": 5
               }
@@ -2541,10 +2546,10 @@
               "param": {
                 "template": "navigation/templates/survival-rewards/choose-one.png",
                 "roi": [
-                  444,
-                  152,
-                  232,
-                  38
+                  439,
+                  148,
+                  242,
+                  46
                 ],
                 "method": 5
               }
@@ -2570,10 +2575,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  539,
-                  437,
-                  2,
-                  2
+                  535,
+                  433,
+                  11,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -2596,10 +2601,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  375,
-                  223,
-                  2,
-                  2
+                  370,
+                  219,
+                  10,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -2623,10 +2628,10 @@
               "param": {
                 "template": "navigation/templates/profile-sell/warning.png",
                 "roi": [
-                  381,
-                  416,
-                  396,
-                  40
+                  375,
+                  412,
+                  408,
+                  48
                 ],
                 "method": 5
               }
@@ -2639,10 +2644,10 @@
               "param": {
                 "template": "navigation/templates/profile-sell/quality-label.png",
                 "roi": [
-                  356,
-                  214,
-                  145,
-                  42
+                  351,
+                  210,
+                  153,
+                  50
                 ],
                 "method": 5
               }
@@ -2668,10 +2673,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  582,
-                  79,
-                  2,
-                  2
+                  576,
+                  75,
+                  14,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -2694,10 +2699,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  317,
-                  135,
-                  2,
-                  2
+                  313,
+                  131,
+                  10,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -2721,10 +2726,10 @@
               "param": {
                 "template": "navigation/templates/warehouse/title.png",
                 "roi": [
-                  522,
-                  63,
-                  101,
-                  52
+                  517,
+                  59,
+                  111,
+                  60
                 ],
                 "method": 5
               }
@@ -2737,10 +2742,10 @@
               "param": {
                 "template": "navigation/templates/warehouse/bag-label.png",
                 "roi": [
-                  303,
-                  127,
-                  147,
-                  38
+                  299,
+                  123,
+                  155,
+                  46
                 ],
                 "method": 5
               }
@@ -2766,10 +2771,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  538,
-                  172,
-                  2,
-                  2
+                  533,
+                  168,
+                  11,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -2792,10 +2797,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  596,
-                  241,
-                  2,
-                  2
+                  591,
+                  237,
+                  14,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -2819,10 +2824,10 @@
               "param": {
                 "template": "navigation/templates/settings-menu/continue.png",
                 "roi": [
-                  452,
-                  152,
-                  244,
-                  58
+                  446,
+                  148,
+                  256,
+                  66
                 ],
                 "method": 5
               }
@@ -2835,10 +2840,10 @@
               "param": {
                 "template": "navigation/templates/settings-menu/map-return.png",
                 "roi": [
-                  452,
-                  220,
-                  244,
-                  58
+                  446,
+                  216,
+                  256,
+                  66
                 ],
                 "method": 5
               }
@@ -2953,10 +2958,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  556,
-                  697,
-                  2,
-                  2
+                  551,
+                  693,
+                  11,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -2980,10 +2985,10 @@
               "param": {
                 "template": "navigation/templates/daily-expanded/bottom-treasure.png",
                 "roi": [
-                  520,
-                  644,
-                  55,
-                  74
+                  515,
+                  640,
+                  65,
+                  80
                 ],
                 "method": 5
               }
@@ -3018,10 +3023,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  553,
-                  57,
-                  2,
-                  2
+                  548,
+                  53,
+                  11,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -3045,10 +3050,10 @@
               "param": {
                 "template": "navigation/templates/daily-expanded/alliance.png",
                 "roi": [
-                  507,
-                  14,
-                  65,
-                  74
+                  502,
+                  10,
+                  75,
+                  82
                 ],
                 "method": 5
               }
@@ -3083,10 +3088,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  520,
-                  241,
-                  2,
-                  2
+                  515,
+                  237,
+                  11,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -3110,10 +3115,10 @@
               "param": {
                 "template": "navigation/templates/daily-expanded/time-boat.png",
                 "roi": [
-                  502,
-                  183,
-                  80,
-                  78
+                  497,
+                  179,
+                  89,
+                  86
                 ],
                 "method": 5
               }
@@ -3205,10 +3210,10 @@
                       "param": {
                         "template": "navigation/templates/daily-expanded/menu-arena.png",
                         "roi": [
-                          370,
-                          175,
-                          479,
-                          255
+                          364,
+                          171,
+                          492,
+                          263
                         ],
                         "method": 5
                       }
@@ -3274,10 +3279,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  490,
-                  384,
-                  2,
-                  2
+                  485,
+                  380,
+                  11,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -3301,10 +3306,10 @@
               "param": {
                 "template": "navigation/templates/daily-expanded/menu-theme.png",
                 "roi": [
-                  460,
-                  376,
-                  67,
-                  50
+                  455,
+                  372,
+                  76,
+                  58
                 ],
                 "method": 5
               }
@@ -3339,10 +3344,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  337,
-                  386,
-                  2,
-                  2
+                  333,
+                  382,
+                  10,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -3366,10 +3371,10 @@
               "param": {
                 "template": "navigation/templates/daily-expanded/menu-hell.png",
                 "roi": [
-                  297,
-                  377,
-                  58,
-                  48
+                  292,
+                  373,
+                  67,
+                  56
                 ],
                 "method": 5
               }
@@ -3404,10 +3409,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  301,
-                  317,
-                  2,
-                  2
+                  297,
+                  313,
+                  10,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -3431,10 +3436,10 @@
               "param": {
                 "template": "navigation/templates/daily-expanded/menu-arhat.png",
                 "roi": [
-                  297,
                   292,
-                  58,
-                  47
+                  288,
+                  67,
+                  55
                 ],
                 "method": 5
               }
@@ -3469,10 +3474,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  514,
-                  322,
-                  2,
-                  2
+                  509,
+                  318,
+                  11,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -3496,10 +3501,10 @@
               "param": {
                 "template": "navigation/templates/daily-expanded/menu-fortune.png",
                 "roi": [
-                  460,
-                  288,
-                  63,
-                  51
+                  455,
+                  284,
+                  73,
+                  59
                 ],
                 "method": 5
               }
@@ -3534,10 +3539,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  419,
-                  314,
-                  2,
-                  2
+                  415,
+                  310,
+                  10,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -3561,10 +3566,10 @@
               "param": {
                 "template": "navigation/templates/daily-expanded/menu-survival.png",
                 "roi": [
-                  379,
-                  290,
-                  65,
-                  49
+                  375,
+                  286,
+                  73,
+                  57
                 ],
                 "method": 5
               }
@@ -3599,10 +3604,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  565,
-                  413,
-                  2,
-                  2
+                  561,
+                  409,
+                  11,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -3626,10 +3631,10 @@
               "param": {
                 "template": "navigation/templates/daily-expanded/menu-defend.png",
                 "roi": [
-                  543,
-                  377,
-                  75,
-                  49
+                  537,
+                  373,
+                  86,
+                  57
                 ],
                 "method": 5
               }
@@ -3667,10 +3672,10 @@
               "param": {
                 "template": "navigation/templates/defend-south/tab-east.png",
                 "roi": [
-                  166,
-                  263,
-                  114,
-                  81
+                  162,
+                  259,
+                  120,
+                  89
                 ],
                 "method": 5
               }
@@ -3708,10 +3713,10 @@
               "param": {
                 "template": "navigation/templates/defend-south/tab-north.png",
                 "roi": [
-                  166,
-                  374,
-                  114,
-                  81
+                  162,
+                  370,
+                  120,
+                  89
                 ],
                 "method": 5
               }
@@ -3749,10 +3754,10 @@
               "param": {
                 "template": "navigation/templates/defend-east/tab-south.png",
                 "roi": [
-                  166,
-                  153,
-                  114,
-                  81
+                  162,
+                  149,
+                  120,
+                  89
                 ],
                 "method": 5
               }
@@ -3790,10 +3795,10 @@
               "param": {
                 "template": "navigation/templates/defend-east/tab-north.png",
                 "roi": [
-                  166,
-                  374,
-                  114,
-                  81
+                  162,
+                  370,
+                  120,
+                  89
                 ],
                 "method": 5
               }
@@ -3830,10 +3835,10 @@
               "param": {
                 "template": "navigation/templates/defend-north/tab-south.png",
                 "roi": [
-                  166,
-                  153,
-                  114,
-                  81
+                  162,
+                  149,
+                  120,
+                  89
                 ],
                 "method": 5
               }
@@ -3870,10 +3875,10 @@
               "param": {
                 "template": "navigation/templates/defend-north/tab-east.png",
                 "roi": [
-                  166,
-                  263,
-                  114,
-                  81
+                  162,
+                  259,
+                  120,
+                  89
                 ],
                 "method": 5
               }
@@ -3908,10 +3913,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  539,
-                  376,
-                  2,
-                  2
+                  535,
+                  372,
+                  11,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -3935,10 +3940,10 @@
               "param": {
                 "template": "navigation/templates/time-boat/replay.png",
                 "roi": [
-                  475,
-                  293,
-                  134,
-                  160
+                  470,
+                  289,
+                  145,
+                  168
                 ],
                 "method": 5
               }
@@ -3975,10 +3980,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  587,
-                  583,
-                  2,
-                  2
+                  582,
+                  579,
+                  14,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -4002,10 +4007,10 @@
               "param": {
                 "template": "navigation/templates/time-replay-1/page-2.png",
                 "roi": [
-                  572,
-                  568,
-                  42,
-                  42
+                  565,
+                  564,
+                  54,
+                  50
                 ],
                 "method": 5
               }
@@ -4044,10 +4049,10 @@
               "param": {
                 "template": "navigation/templates/time-replay-1/close.png",
                 "roi": [
-                  804,
-                  73,
+                  797,
                   69,
-                  73
+                  83,
+                  81
                 ],
                 "method": 5
               }
@@ -4084,10 +4089,10 @@
               "param": {
                 "template": "navigation/templates/time-replay-2/close.png",
                 "roi": [
-                  804,
-                  73,
+                  797,
                   69,
-                  73
+                  83,
+                  81
                 ],
                 "method": 5
               }
@@ -4122,10 +4127,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  536,
-                  384,
-                  2,
-                  2
+                  531,
+                  380,
+                  11,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -4149,10 +4154,10 @@
               "param": {
                 "template": "navigation/templates/alliance/contribution-entry.png",
                 "roi": [
-                  447,
-                  384,
-                  103,
-                  109
+                  442,
+                  380,
+                  114,
+                  117
                 ],
                 "method": 5
               }
@@ -4187,10 +4192,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  814,
-                  606,
-                  2,
-                  2
+                  807,
+                  602,
+                  16,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -4214,10 +4219,10 @@
               "param": {
                 "template": "navigation/templates/profile/warehouse.png",
                 "roi": [
-                  814,
-                  606,
-                  77,
-                  45
+                  807,
+                  602,
+                  91,
+                  53
                 ],
                 "method": 5
               }
@@ -4253,10 +4258,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  155,
-                  160,
-                  2,
-                  2
+                  151,
+                  156,
+                  10,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -4280,10 +4285,10 @@
               "param": {
                 "template": "navigation/templates/survival-week/reward-entry.png",
                 "roi": [
-                  71,
-                  142,
-                  118,
-                  44
+                  67,
+                  138,
+                  126,
+                  52
                 ],
                 "method": 5
               }
@@ -4318,10 +4323,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  916,
-                  110,
-                  2,
-                  2
+                  908,
+                  106,
+                  18,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -4345,10 +4350,10 @@
               "param": {
                 "template": "navigation/templates/activity/close.png",
                 "roi": [
-                  913,
-                  39,
-                  65,
-                  73
+                  905,
+                  35,
+                  81,
+                  81
                 ],
                 "method": 5
               }
@@ -4383,10 +4388,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  985,
-                  41,
-                  2,
-                  2
+                  975,
+                  35,
+                  22,
+                  14
                 ],
                 "method": 4,
                 "lower": [
@@ -4410,10 +4415,10 @@
               "param": {
                 "template": "navigation/templates/profile/close.png",
                 "roi": [
-                  972,
-                  26,
-                  71,
-                  70
+                  962,
+                  22,
+                  89,
+                  78
                 ],
                 "method": 5
               }
@@ -4448,10 +4453,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  921,
-                  87,
-                  2,
-                  2
+                  913,
+                  83,
+                  18,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -4475,10 +4480,10 @@
               "param": {
                 "template": "navigation/templates/treasure/close.png",
                 "roi": [
-                  902,
-                  75,
-                  73,
-                  68
+                  894,
+                  71,
+                  89,
+                  76
                 ],
                 "method": 5
               }
@@ -4513,10 +4518,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  1077,
-                  85,
-                  2,
-                  2
+                  1068,
+                  81,
+                  19,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -4540,10 +4545,10 @@
               "param": {
                 "template": "navigation/templates/arena/close.png",
                 "roi": [
-                  1069,
-                  18,
-                  70,
-                  70
+                  1060,
+                  14,
+                  88,
+                  78
                 ],
                 "method": 5
               }
@@ -4578,10 +4583,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  989,
-                  91,
-                  2,
-                  2
+                  981,
+                  87,
+                  18,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -4605,10 +4610,10 @@
               "param": {
                 "template": "navigation/templates/shop/close.png",
                 "roi": [
-                  972,
-                  77,
-                  71,
-                  68
+                  963,
+                  73,
+                  89,
+                  76
                 ],
                 "method": 5
               }
@@ -4643,10 +4648,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  1024,
-                  156,
-                  2,
-                  2
+                  1015,
+                  152,
+                  19,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -4670,10 +4675,10 @@
               "param": {
                 "template": "navigation/templates/time-boat/close.png",
                 "roi": [
-                  988,
-                  140,
-                  71,
-                  72
+                  978,
+                  136,
+                  89,
+                  80
                 ],
                 "method": 5
               }
@@ -4708,10 +4713,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  1038,
-                  114,
-                  2,
-                  2
+                  1029,
+                  110,
+                  19,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -4735,10 +4740,10 @@
               "param": {
                 "template": "navigation/templates/theme/close.png",
                 "roi": [
-                  1038,
-                  44,
-                  77,
-                  77
+                  1029,
+                  40,
+                  95,
+                  85
                 ],
                 "method": 5
               }
@@ -4775,10 +4780,10 @@
               "param": {
                 "template": "navigation/templates/hell/close.png",
                 "roi": [
-                  880,
-                  91,
-                  75,
-                  74
+                  872,
+                  87,
+                  89,
+                  82
                 ],
                 "method": 5
               }
@@ -4815,10 +4820,10 @@
               "param": {
                 "template": "navigation/templates/arhat/close.png",
                 "roi": [
-                  880,
-                  91,
-                  75,
-                  74
+                  872,
+                  87,
+                  89,
+                  82
                 ],
                 "method": 5
               }
@@ -4853,10 +4858,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  902,
-                  142,
-                  2,
-                  2
+                  894,
+                  138,
+                  18,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -4880,10 +4885,10 @@
               "param": {
                 "template": "navigation/templates/fortune/close.png",
                 "roi": [
-                  902,
-                  74,
-                  72,
-                  71
+                  894,
+                  70,
+                  88,
+                  79
                 ],
                 "method": 5
               }
@@ -4918,10 +4923,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  1011,
-                  40,
-                  2,
-                  2
+                  1002,
+                  36,
+                  19,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -4945,10 +4950,10 @@
               "param": {
                 "template": "navigation/templates/bounty/close.png",
                 "roi": [
-                  994,
-                  23,
-                  71,
-                  74
+                  986,
+                  19,
+                  89,
+                  82
                 ],
                 "method": 5
               }
@@ -4983,10 +4988,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  1121,
-                  87,
-                  2,
-                  2
+                  1111,
+                  83,
+                  19,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -5010,10 +5015,10 @@
               "param": {
                 "template": "navigation/templates/alliance/close.png",
                 "roi": [
-                  1068,
-                  23,
-                  68,
-                  66
+                  1059,
+                  19,
+                  86,
+                  74
                 ],
                 "method": 5
               }
@@ -5048,10 +5053,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  969,
-                  120,
-                  2,
-                  2
+                  961,
+                  116,
+                  18,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -5075,10 +5080,10 @@
               "param": {
                 "template": "navigation/templates/mount-gather/close.png",
                 "roi": [
-                  969,
-                  47,
-                  68,
-                  75
+                  961,
+                  43,
+                  84,
+                  83
                 ],
                 "method": 5
               }
@@ -5114,10 +5119,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  1086,
+                  1077,
+                  15,
                   19,
-                  2,
-                  2
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -5141,10 +5146,10 @@
               "param": {
                 "template": "navigation/templates/survival-week/close.png",
                 "roi": [
-                  1069,
-                  6,
-                  75,
-                  71
+                  1060,
+                  2,
+                  92,
+                  79
                 ],
                 "method": 5
               }
@@ -5182,10 +5187,10 @@
               "param": {
                 "template": "navigation/templates/defend-south/close.png",
                 "roi": [
-                  880,
-                  91,
-                  75,
-                  74
+                  872,
+                  87,
+                  89,
+                  82
                 ],
                 "method": 5
               }
@@ -5223,10 +5228,10 @@
               "param": {
                 "template": "navigation/templates/defend-east/close.png",
                 "roi": [
-                  880,
-                  91,
-                  75,
-                  74
+                  872,
+                  87,
+                  89,
+                  82
                 ],
                 "method": 5
               }
@@ -5263,10 +5268,10 @@
               "param": {
                 "template": "navigation/templates/defend-north/close.png",
                 "roi": [
-                  880,
-                  91,
-                  75,
-                  74
+                  872,
+                  87,
+                  89,
+                  82
                 ],
                 "method": 5
               }
@@ -5301,10 +5306,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  916,
-                  199,
-                  2,
-                  2
+                  908,
+                  195,
+                  18,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -5328,10 +5333,10 @@
               "param": {
                 "template": "navigation/templates/alliance-contribution/close.png",
                 "roi": [
-                  915,
-                  132,
-                  75,
-                  69
+                  907,
+                  128,
+                  89,
+                  77
                 ],
                 "method": 5
               }
@@ -5366,10 +5371,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  970,
-                  159,
-                  2,
-                  2
+                  962,
+                  155,
+                  18,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -5393,10 +5398,10 @@
               "param": {
                 "template": "navigation/templates/alliance-blessing/close.png",
                 "roi": [
-                  968,
+                  959,
+                  89,
                   93,
-                  75,
-                  68
+                  76
                 ],
                 "method": 5
               }
@@ -5431,10 +5436,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  889,
-                  30,
-                  2,
-                  2
+                  881,
+                  26,
+                  18,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -5458,10 +5463,10 @@
               "param": {
                 "template": "navigation/templates/survival-rewards/close.png",
                 "roi": [
-                  871,
-                  12,
-                  71,
-                  72
+                  863,
+                  8,
+                  87,
+                  80
                 ],
                 "method": 5
               }
@@ -5496,10 +5501,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  963,
-                  44,
-                  2,
-                  2
+                  955,
+                  40,
+                  18,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -5523,10 +5528,10 @@
               "param": {
                 "template": "navigation/templates/warehouse/close.png",
                 "roi": [
-                  941,
-                  33,
-                  73,
-                  72
+                  933,
+                  29,
+                  89,
+                  80
                 ],
                 "method": 5
               }
@@ -5561,10 +5566,10 @@
               "type": "ColorMatch",
               "param": {
                 "roi": [
-                  612,
-                  463,
-                  2,
-                  2
+                  606,
+                  459,
+                  14,
+                  10
                 ],
                 "method": 4,
                 "lower": [
@@ -5588,10 +5593,10 @@
               "param": {
                 "template": "navigation/templates/profile-sell/cancel.png",
                 "roi": [
-                  612,
-                  461,
-                  100,
-                  44
+                  606,
+                  457,
+                  112,
+                  52
                 ],
                 "method": 5
               }
@@ -5626,10 +5631,10 @@
               "param": {
                 "template": "navigation/templates/world/sumeru-entry.png",
                 "roi": [
-                  522,
-                  277,
-                  106,
-                  78
+                  516,
+                  273,
+                  117,
+                  86
                 ],
                 "method": 1,
                 "threshold": 0.03
@@ -5643,10 +5648,10 @@
               "param": {
                 "template": "navigation/templates/world/sumeru-entry.png",
                 "roi": [
-                  522,
-                  277,
-                  106,
-                  78
+                  516,
+                  273,
+                  117,
+                  86
                 ]
               }
             }
@@ -5718,10 +5723,10 @@
               "param": {
                 "template": "navigation/templates/map-a/backpack.png",
                 "roi": [
-                  135,
-                  14,
-                  60,
-                  70
+                  131,
+                  10,
+                  68,
+                  78
                 ],
                 "method": 5
               }
@@ -5756,10 +5761,10 @@
               "param": {
                 "template": "navigation/templates/map-a/treasure.png",
                 "roi": [
-                  204,
-                  13,
-                  62,
-                  71
+                  200,
+                  9,
+                  70,
+                  79
                 ],
                 "method": 5
               }
@@ -5794,10 +5799,10 @@
               "param": {
                 "template": "navigation/templates/map-a/activity.png",
                 "roi": [
-                  690,
-                  17,
-                  63,
-                  67
+                  684,
+                  13,
+                  77,
+                  75
                 ],
                 "method": 5
               }
@@ -6082,7 +6087,11 @@
             "recognition": {
               "type": "TemplateMatch",
               "param": {
-                "template": "navigation/templates/daily-expanded/top-collapse.png",
+                "template": [
+                  "navigation/templates/daily-expanded/top-collapse.png",
+                  "navigation/templates/map-a/top-collapse.png",
+                  "navigation/templates/map-b/top-collapse.png"
+                ],
                 "roi": [
                   840,
                   30,
@@ -6920,13 +6929,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-23.png",
+                "threshold": 0.83,
                 "roi": [
                   543,
                   120,
                   156,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -6935,13 +6944,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-03.png",
+                "threshold": 0.83,
                 "roi": [
                   639,
                   120,
                   156,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -6950,13 +6959,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-13.png",
+                "threshold": 0.83,
                 "roi": [
                   688,
                   120,
                   156,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -6965,13 +6974,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-08.png",
+                "threshold": 0.83,
                 "roi": [
                   493,
                   120,
                   156,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -6980,13 +6989,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-18.png",
+                "threshold": 0.83,
                 "roi": [
                   493,
                   120,
                   156,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -6995,13 +7004,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-00.png",
+                "threshold": 0.83,
                 "roi": [
                   493,
                   120,
                   156,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -7010,13 +7019,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-01.png",
+                "threshold": 0.83,
                 "roi": [
                   493,
                   120,
                   156,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -7025,13 +7034,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-02.png",
+                "threshold": 0.83,
                 "roi": [
                   883,
                   120,
                   156,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -7040,13 +7049,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-04.png",
+                "threshold": 0.83,
                 "roi": [
                   639,
                   120,
                   156,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -7055,13 +7064,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-05.png",
+                "threshold": 0.83,
                 "roi": [
                   786,
                   120,
                   156,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -7070,13 +7079,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-06.png",
+                "threshold": 0.83,
                 "roi": [
                   834,
                   120,
                   156,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -7085,13 +7094,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-07.png",
+                "threshold": 0.83,
                 "roi": [
                   738,
                   120,
                   156,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -7100,13 +7109,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-09.png",
+                "threshold": 0.83,
                 "roi": [
                   639,
                   120,
                   156,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -7115,13 +7124,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-10.png",
+                "threshold": 0.83,
                 "roi": [
                   590,
                   120,
                   156,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -7130,13 +7139,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-11.png",
+                "threshold": 0.83,
                 "roi": [
                   738,
                   120,
                   156,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -7145,13 +7154,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-12.png",
+                "threshold": 0.83,
                 "roi": [
                   493,
                   120,
                   156,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -7160,13 +7169,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-14.png",
+                "threshold": 0.83,
                 "roi": [
                   493,
                   120,
                   156,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -7175,13 +7184,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-15.png",
+                "threshold": 0.83,
                 "roi": [
                   834,
                   120,
                   156,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -7190,13 +7199,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-16.png",
+                "threshold": 0.83,
                 "roi": [
                   834,
                   120,
                   156,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -7205,13 +7214,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-17.png",
+                "threshold": 0.83,
                 "roi": [
                   639,
                   120,
                   156,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -7220,13 +7229,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-19.png",
+                "threshold": 0.83,
                 "roi": [
                   883,
                   120,
                   156,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -7235,13 +7244,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-20.png",
+                "threshold": 0.83,
                 "roi": [
                   834,
                   120,
                   156,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -7250,13 +7259,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-21.png",
+                "threshold": 0.83,
                 "roi": [
                   688,
                   120,
                   156,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -7265,13 +7274,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-22.png",
+                "threshold": 0.83,
                 "roi": [
                   590,
                   120,
                   156,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -7280,13 +7289,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-24.png",
+                "threshold": 0.9,
                 "roi": [
                   738,
                   120,
                   156,
                   480
-                ],
-                "threshold": 0.9
+                ]
               }
             }
           },
@@ -7295,13 +7304,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-25.png",
+                "threshold": 0.83,
                 "roi": [
                   738,
                   120,
                   156,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -7310,13 +7319,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-23.png",
+                "threshold": 0.83,
                 "roi": [
                   50,
                   120,
                   990,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -7325,13 +7334,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-03.png",
+                "threshold": 0.83,
                 "roi": [
                   50,
                   120,
                   990,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -7340,13 +7349,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-13.png",
+                "threshold": 0.83,
                 "roi": [
                   50,
                   120,
                   990,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -7355,13 +7364,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-08.png",
+                "threshold": 0.83,
                 "roi": [
                   50,
                   120,
                   990,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -7370,13 +7379,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-18.png",
+                "threshold": 0.83,
                 "roi": [
                   50,
                   120,
                   990,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -7385,13 +7394,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-00.png",
+                "threshold": 0.83,
                 "roi": [
                   50,
                   120,
                   990,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -7400,13 +7409,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-01.png",
+                "threshold": 0.83,
                 "roi": [
                   50,
                   120,
                   990,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -7415,13 +7424,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-02.png",
+                "threshold": 0.83,
                 "roi": [
                   50,
                   120,
                   990,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -7430,13 +7439,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-04.png",
+                "threshold": 0.83,
                 "roi": [
                   50,
                   120,
                   990,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -7445,13 +7454,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-05.png",
+                "threshold": 0.83,
                 "roi": [
                   50,
                   120,
                   990,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -7460,13 +7469,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-06.png",
+                "threshold": 0.83,
                 "roi": [
                   50,
                   120,
                   990,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -7475,13 +7484,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-07.png",
+                "threshold": 0.83,
                 "roi": [
                   50,
                   120,
                   990,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -7490,13 +7499,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-09.png",
+                "threshold": 0.83,
                 "roi": [
                   50,
                   120,
                   990,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -7505,13 +7514,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-10.png",
+                "threshold": 0.83,
                 "roi": [
                   50,
                   120,
                   990,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -7520,13 +7529,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-11.png",
+                "threshold": 0.83,
                 "roi": [
                   50,
                   120,
                   990,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -7535,13 +7544,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-12.png",
+                "threshold": 0.83,
                 "roi": [
                   50,
                   120,
                   990,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -7550,13 +7559,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-14.png",
+                "threshold": 0.83,
                 "roi": [
                   50,
                   120,
                   990,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -7565,13 +7574,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-15.png",
+                "threshold": 0.83,
                 "roi": [
                   50,
                   120,
                   990,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -7580,13 +7589,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-16.png",
+                "threshold": 0.83,
                 "roi": [
                   50,
                   120,
                   990,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -7595,13 +7604,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-17.png",
+                "threshold": 0.83,
                 "roi": [
                   50,
                   120,
                   990,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -7610,13 +7619,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-19.png",
+                "threshold": 0.83,
                 "roi": [
                   50,
                   120,
                   990,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -7625,13 +7634,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-20.png",
+                "threshold": 0.83,
                 "roi": [
                   50,
                   120,
                   990,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -7640,13 +7649,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-21.png",
+                "threshold": 0.83,
                 "roi": [
                   50,
                   120,
                   990,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -7655,13 +7664,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-22.png",
+                "threshold": 0.83,
                 "roi": [
                   50,
                   120,
                   990,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           },
@@ -7670,13 +7679,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-24.png",
+                "threshold": 0.9,
                 "roi": [
                   50,
                   120,
                   990,
                   480
-                ],
-                "threshold": 0.9
+                ]
               }
             }
           },
@@ -7685,13 +7694,13 @@
               "type": "TemplateMatch",
               "param": {
                 "template": "navigation/scroll/town6-25.png",
+                "threshold": 0.83,
                 "roi": [
                   50,
                   120,
                   990,
                   480
-                ],
-                "threshold": 0.83
+                ]
               }
             }
           }

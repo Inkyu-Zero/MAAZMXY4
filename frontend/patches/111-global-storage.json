@@ -1,0 +1,15 @@
+{
+  "path": "MFAAvalonia/Configuration/GlobalConfiguration.cs",
+  "steps": [
+    {
+      "description": "Use locked field updates and atomic replacement for shared host settings.",
+      "find": "    public static void SetValue(string key, string value)\n    {\n        lock (_fileLock)\n        {\n            try\n            {\n                var configDict = new Dictionary<string, string>();\n                var configPath = ConfigFilePath;\n                if (File.Exists(configPath))\n                {\n                    var json = File.ReadAllText(configPath);\n                    configDict = JsonSerializer.Deserialize<Dictionary<string, string>>(json)\n                        ?? new Dictionary<string, string>();\n                }\n\n                configDict[key] = value;\n\n                Directory.CreateDirectory(Path.GetDirectoryName(configPath));\n                File.WriteAllText(configPath,\n                    JsonSerializer.Serialize(configDict, new JsonSerializerOptions\n                    {\n                        WriteIndented = true\n                    }));\n            }\n            catch (IOException ex)\n            {\n                ReportFileAccessError(ex);\n            }\n            catch (UnauthorizedAccessException ex)\n            {\n                ReportFileAccessError(ex);\n            }\n        }\n    }\n\n    public static void RemoveValues(IEnumerable<string> keys)\n    {\n        lock (_fileLock)\n        {\n            try\n            {\n                var configPath = ConfigFilePath;\n                if (!File.Exists(configPath)) return;\n\n                var json = File.ReadAllText(configPath);\n                var configDict = JsonSerializer.Deserialize<Dictionary<string, string>>(json)\n                    ?? new Dictionary<string, string>();\n                var changed = false;\n                foreach (var key in keys)\n                    changed |= configDict.Remove(key);\n\n                if (!changed) return;\n\n                File.WriteAllText(configPath,\n                    JsonSerializer.Serialize(configDict, new JsonSerializerOptions\n                    {\n                        WriteIndented = true\n                    }));\n            }\n            catch (IOException ex)\n            {\n                ReportFileAccessError(ex);\n            }\n            catch (UnauthorizedAccessException ex)\n            {\n                ReportFileAccessError(ex);\n            }\n        }\n    }\n\n",
+      "replace": ""
+    },
+    {
+      "description": "A simultaneous first launch cannot truncate a newly created global configuration.",
+      "find": "            var configPath = ConfigFilePath;\n            if (!File.Exists(configPath))\n            {\n                Directory.CreateDirectory(Path.GetDirectoryName(configPath));\n                File.WriteAllText(configPath, \"{}\");\n            }",
+      "replace": "            var configPath = SafeConfigPath();\n            ConfigurationFiles.EnsureEmptyFile(configPath);"
+    }
+  ]
+}

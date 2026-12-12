@@ -15,7 +15,18 @@ namespace MFAAvalonia.Services;
 public static class ScriptStudioGuard
 {
     public static object SyncRoot { get; } = new();
-    public static bool IsCapturing { get; set; }
+    private static CaptureLease? _active;
+    public static bool IsCapturing { get { lock (SyncRoot) return _active != null; } }
+
+    private sealed class CaptureLease(ScriptStudioClient owner) : IDisposable
+    {
+        public ScriptStudioClient Owner { get; } = owner;
+        public void Dispose()
+        {
+            lock (SyncRoot)
+                if (ReferenceEquals(_active, this)) _active = null;
+        }
+    }
     public static string UpdateBlockReason { get; set; } = "";
     public static int GameManagementOperations { get; set; }
     public static void ThrowIfCapturing()
@@ -24,17 +35,22 @@ public static class ScriptStudioGuard
         if (GameManagementOperations != 0) throw new InvalidOperationException("游戏管理正在重建连接，请稍候再开始任务或录制。");
         if (IsCapturing) throw new InvalidOperationException("请先在脚本工具中停止录制，再开始任务。");
     }
-    public static void BeginCapture()
+    public static IDisposable BeginCapture(ScriptStudioClient owner)
     {
         lock (SyncRoot)
         {
             ThrowIfCapturing();
             if (MaaProcessor.Processors.Any(p => p.IsTaskRunActive))
                 throw new InvalidOperationException("有任务正在运行，请先停止任务再录制。");
-            IsCapturing = true;
+            if (owner.IsDisconnected) throw new IOException("录制进程已断开，请检查恢复草稿。");
+            return _active = new CaptureLease(owner);
         }
     }
-    public static void EndCapture() { lock (SyncRoot) IsCapturing = false; }
+    internal static void Disconnect(ScriptStudioClient owner)
+    {
+        lock (SyncRoot)
+            if (ReferenceEquals(_active?.Owner, owner)) _active = null;
+    }
 }
 
 /// <summary>One owned Python worker. Stdout is a framed JSON-lines protocol.</summary>
@@ -45,6 +61,7 @@ public sealed class ScriptStudioClient : IDisposable
     private string _lastError = "";
     private long _sequence;
     private volatile bool _disconnected;
+    private int _disposeStarted;
     private readonly bool _releaseCaptureOnDisconnect;
     private readonly int _shutdownTimeoutMs;
     public string ProjectRoot { get; }
@@ -88,7 +105,12 @@ public sealed class ScriptStudioClient : IDisposable
             info.ArgumentList.Add(argument);
         _process = new Process { StartInfo = info, EnableRaisingEvents = true };
         _process.ErrorDataReceived += (_, e) => { if (e.Data != null) _lastError = e.Data; };
-        _process.Exited += (_, _) => { _disconnected = true; if (_releaseCaptureOnDisconnect) ScriptStudioGuard.EndCapture(); };
+        _process.Exited += (sender, _) =>
+        {
+            if (!ReferenceEquals(sender, Volatile.Read(ref _process))) return;
+            _disconnected = true;
+            if (_releaseCaptureOnDisconnect) ScriptStudioGuard.Disconnect(this);
+        };
         _process.Start();
         _process.BeginErrorReadLine();
     }
@@ -132,7 +154,10 @@ public sealed class ScriptStudioClient : IDisposable
             }
             if (!ok)
                 throw new InvalidOperationException(response["error"]?.GetValue<string>() ?? "操作未完成。");
-            return response["result"]?.DeepClone() ?? new JsonObject();
+            // The envelope is request-local. Detach the result instead of cloning the entire timeline.
+            var result = response["result"];
+            response.Remove("result");
+            return result ?? new JsonObject();
         }
         catch (IOException)
         {
@@ -145,13 +170,12 @@ public sealed class ScriptStudioClient : IDisposable
 
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _disposeStarted, 1) != 0) return;
         _disconnected = true;
-        var process = _process;
-        _process = null;
-        if (process == null) return;
+        var process = Interlocked.Exchange(ref _process, null);
         try
         {
-            if (!process.HasExited)
+            if (process != null && !process.HasExited)
             {
                 process.StandardInput.WriteLine("{\"method\":\"shutdown\"}");
                 process.StandardInput.Flush();
@@ -161,6 +185,6 @@ public sealed class ScriptStudioClient : IDisposable
         }
         catch (InvalidOperationException) { }
         catch (IOException) { }
-        finally { process.Dispose(); if (_releaseCaptureOnDisconnect) ScriptStudioGuard.EndCapture(); }
+        finally { process?.Dispose(); if (_releaseCaptureOnDisconnect) ScriptStudioGuard.Disconnect(this); }
     }
 }

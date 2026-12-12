@@ -193,6 +193,24 @@ class FrontendBuildCacheTests(unittest.TestCase):
         self.manifest['patches'] = []; self.save_manifest(); self.prepare()
         self.assertEqual((self.cache/first['path']).read_text(), 'ANCHOR')
 
+    def test_grouped_steps_follow_each_other_and_fail_together(self):
+        target = 'MFAAvalonia/Group.cs'
+        steps = [dict(find='ONE', replace='中间'), dict(find='中间', replace='完成'), dict(find='!', replace='')]
+        group = dict(path=target, steps=steps)
+        self.add_patch(group, 'ONE!')
+        self.prepare_fixture()
+        self.prepare()
+        result = self.cache/target
+        self.assertEqual(result.read_text(encoding='utf8'), '完成')
+        bad = [dict(group, steps=[]), dict(group, find='ONE', replace='mixed'),
+               dict(group, steps=[steps[0], dict(find='中间', replace=None)]),
+               dict(group, steps=[steps[0], dict(find='missing', replace='new')])]
+        for broken in bad:
+            with self.subTest(broken=broken):
+                self.write(self.manifest['patches'][0], json.dumps(broken, ensure_ascii=False))
+                self.assertIn('patch', self.prepare(succeed=False).lower())
+                self.assertEqual(result.read_text(encoding='utf8'), '完成')
+
     def test_invalid_anchor_does_not_partially_rewrite_cached_files(self):
         self.menu_fixtures(); self.prepare()
         originals = {p['path']: (self.cache/p['path']).read_bytes() for p in self.patches}
@@ -218,9 +236,14 @@ class FrontendBuildCacheTests(unittest.TestCase):
     def test_windows_powershell_51_prepares_the_same_utf8_output(self):
         shell = Path(os.environ.get('WINDIR', 'missing'))/'System32/WindowsPowerShell/v1.0/powershell.exe'
         if not shell.is_file(): self.skipTest('Windows PowerShell 5.1 is not installed')
-        self.menu_fixtures(); self.prepare(shell=str(shell))
+        self.menu_fixtures()
+        self.add_patch(dict(path='MFAAvalonia/Grouped.cs', steps=[
+            dict(find='Start', replace='中间'), dict(find='中间', replace='完成')]), 'Start')
+        self.prepare_fixture()
+        self.prepare(shell=str(shell))
         for patch in self.patches:
-            self.assertEqual((self.cache/patch['path']).read_bytes(), patch['replace'].encode('utf8'))
+            expected = patch['steps'][-1]['replace'] if 'steps' in patch else patch['replace']
+            self.assertEqual((self.cache/patch['path']).read_bytes(), expected.encode('utf8'))
 
 
 if __name__ == '__main__':

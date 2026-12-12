@@ -19,7 +19,7 @@ public static class ScriptTaskExecution
         {
             var status = await execute(nativeEntry, parameters, token);
             if (status == MaaJobStatus.Failed && !token.IsCancellationRequested)
-                processor.AddLog($"error: {name ?? nativeEntry ?? "当前任务"}执行失败。请查看上一条节点日志，确认预览中显示的是任务起始界面后重试。{TaskAttempt.ScreenshotHint}");
+                processor.AddLog($"error: {name ?? nativeEntry ?? "当前任务"}执行失败。{TaskRunReporter.Failure(processor)} {TaskAttempt.ScreenshotHint}");
             return status;
         }
         if (string.IsNullOrEmpty(entry) || string.IsNullOrEmpty(name)) return await RunNativeAsync(entry, overrides);
@@ -46,7 +46,11 @@ public static class ScriptTaskExecution
                 }, token)).AsObject();
             }
             token.ThrowIfCancellationRequested();
-            TaskScriptPlan.StopIfUnbound(plan, message => processor.AddLog(message), token);
+            TaskScriptPlan.StopIfUnbound(plan, message =>
+            {
+                TaskRunReporter.Failure(processor, "unbound_script");
+                processor.AddLog(message);
+            }, token);
             if (speedSession != null)
             {
                 var nativeExecute = execute;
@@ -92,6 +96,7 @@ public static class ScriptTaskExecution
         catch (Exception error)
         {
             stopOnFailure();
+            TaskRunReporter.Failure(processor, "configuration_or_recording_error");
             processor.AddLog($"error: 任务脚本未执行。{error.Message} {TaskAttempt.ScreenshotHint}");
             return MaaJobStatus.Failed;
         }

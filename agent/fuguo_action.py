@@ -15,6 +15,7 @@ pipeline 链路见 resource/base/pipeline/福果来.json：
 from __future__ import annotations
 
 import ctypes
+from functools import lru_cache, wraps
 import json
 import os
 import re
@@ -29,6 +30,9 @@ from maa.agent.agent_server import AgentServer
 from maa.context import Context
 from maa.custom_action import CustomAction
 from maa.pipeline import JOCR
+from script_task import Cancelled, CaptureUnavailable, capture, _check, emit_progress
+from window_geometry import WindowLease, controller_hwnd
+from rolling_log import append_log
 
 try:
     import cv2
@@ -52,6 +56,43 @@ _SHOP_BUY_ROI = {
 }
 
 
+def _activity_error(argv, reason):
+    emit_progress(getattr(getattr(argv, 'task_detail', None), 'task_id', None), 'failure', reason=reason)
+    return False
+
+
+def _activity(action):
+    """Stop at the action boundary, without converting cancellation to a miss."""
+    @wraps(action)
+    def run(self, context, argv):
+        try:
+            _check(context)
+            return action(self, context, argv)
+        except Cancelled:
+            return False
+        except CaptureUnavailable as error:
+            _log(str(error))
+            return _activity_error(argv, 'capture_unavailable')
+        except Exception:
+            _log(f"{type(self).__name__} 异常中断：{traceback.format_exc()}")
+            return _activity_error(argv, 'activity_error')
+    return run
+
+
+def _click(context, x, y):
+    _check(context)
+    context.tasker.controller.post_click(x, y).wait()
+
+
+def _wait(context, seconds):
+    while seconds > 1e-6:
+        _check(context)
+        delay = min(seconds, 0.1)
+        time.sleep(delay)
+        seconds -= delay
+    _check(context)
+
+
 def _gui(msg: str) -> None:
     """推一行到 MFA 的日志窗。
 
@@ -70,13 +111,7 @@ def _shop_confirm(context) -> bool:
     只认「确定」这两个字：旁边还有个「去珍宝商店」，不含「确定」，
     所以按整串相等判断不会误点过去。
     """
-    from script_task import capture
-
-    try:
-        frame = capture(context)
-    except Exception as error:                    # noqa: BLE001
-        _log("商店：确认弹窗取帧失败 %s" % error)
-        return False
+    frame = capture(context)
     if frame is None or getattr(frame, "shape", None) is None:
         return False
     try:
@@ -97,7 +132,7 @@ def _shop_confirm(context) -> bool:
         if (text or "").strip() in ("确定", "确定购买"):
             cx = int(box[0]) + int(box[2]) // 2
             cy = int(box[1]) + int(box[3]) // 2
-            context.tasker.controller.post_click(cx, cy).wait()
+            _click(context, cx, cy)
             _log("商店：点了「确定」 @ (%d, %d)" % (cx, cy))
             return True
     return False
@@ -106,12 +141,7 @@ def _shop_confirm(context) -> bool:
 def _shop_left(context, frame=None) -> int | None:
     """读神秘商店「今日剩余购买次数 N」，读不到返回 None。"""
     if frame is None or getattr(frame, "shape", None) is None:
-        try:
-            from script_task import capture
-            frame = capture(context)
-        except Exception as error:                    # noqa: BLE001
-            _log("商店读次数：取帧失败 %s" % error)
-            return None
+        frame = capture(context)
     try:
         detail = context.run_recognition_direct(
             "OCR", JOCR(roi=_scale_roi(_SHOP_TIMES_ROI, frame)), frame)
@@ -246,7 +276,6 @@ CLAIM_REWARD = False
 # 技能键：Y 加速 / U 袋子变大 / I 停摇（也是躲守护兽）/ O 更多果子
 _SKILL_KEYS = {"Y": 0x59, "U": 0x55, "I": 0x49, "O": 0x4F}
 _MOVE_KEYS = {"A": 0x41, "D": 0x44}
-ALL_KEYS = tuple(_SKILL_KEYS.values()) + tuple(_MOVE_KEYS.values())
 
 # 标定基准分辨率
 _REF_AREA = 1920.0 * 1196.0
@@ -297,8 +326,6 @@ def _shop_item_name(context, box, frame=None) -> str:
     try:
         from maa.pipeline import JOCR
 
-        from script_task import capture
-
         x, y, w, h = (int(v) for v in list(box)[:4])
         roi = [max(0, x - 40), max(0, y - 152), w + 80, 120]
         # box 是 MAA 给识别框（窗口原始坐标系），帧也必须是原始的
@@ -322,6 +349,8 @@ def _shop_item_name(context, box, frame=None) -> str:
             return ""
         items.sort(key=lambda pair: pair[0])
         return items[0][1]
+    except (Cancelled, CaptureUnavailable):
+        raise
     except Exception:  # noqa: BLE001
         return ""
 
@@ -336,13 +365,13 @@ def _log(msg: str) -> None:
             d = Path(__file__).resolve().parent.parent / "debug"
             d.mkdir(parents=True, exist_ok=True)
             _HERE_LOG = d / "fuguo.log"
-        with open(_HERE_LOG, "a", encoding="utf-8") as fp:
-            fp.write("[%s] %s\n" % (time.strftime("%H:%M:%S"), msg))
+        append_log(_HERE_LOG, "[%s] %s\n" % (time.strftime("%H:%M:%S"), msg))
     except Exception:  # noqa: BLE001
         pass
 
 
 _DEBUG_DIR = None
+_DEBUG_FRAMES = os.environ.get("MAAZMXY4_FUGUO_IMAGES") == "1"
 
 
 def _dump_debug_frame(img, px, bag_x, reach, targets, t):
@@ -380,96 +409,71 @@ def _dump_debug_frame(img, px, bag_x, reach, targets, t):
 
 
 # ---------------------------------------------------------------- 窗口 / 按键
-def _find_hwnd() -> int:
-    """找「造梦盒子」游戏窗口。
-
-    不能只按「标题带造梦 + 面积最大」挑：MFA 自己的窗口标题也叫
-    「MAA造梦西游4」，而且往往比游戏窗口还大。挑错了 PostMessage 就
-    全打到 MFA 上，游戏一个键都收不到 —— 表现正是「direction=1 但人
-    一直不动」。所以先认死了的游戏标题，再退到「带造梦且不带 MAA」。
-    """
-    u32 = ctypes.windll.user32
-    buf = ctypes.create_unicode_buffer(256)
-    exact: list[tuple[int, int]] = []
-    loose: list[tuple[int, int]] = []
-
-    CB = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
-
-    def _cb(hwnd, _lparam):
-        u32.GetWindowTextW(hwnd, buf, 256)
-        title = buf.value
-        if not u32.IsWindowVisible(hwnd):
-            return True
-        rect = ctypes.create_string_buffer(16)
-        u32.GetClientRect(hwnd, rect)
-        w, h = int.from_bytes(rect[8:12], "little"), int.from_bytes(rect[12:16], "little")
-        area = w * h
-        if area <= 0:
-            return True
-        if "造梦盒子" in title:
-            exact.append((area, int(hwnd)))
-        elif "造梦" in title and "MAA" not in title and "Maa" not in title:
-            loose.append((area, int(hwnd)))
-        return True
-
-    u32.EnumWindows(CB(_cb), 0)
-    if exact:
-        return max(exact)[1]
-    if loose:
-        return max(loose)[1]
-    return 0
-
-
 def _post(hwnd: int, vk: int, down: bool) -> None:
-    """往游戏窗口投键；用 PostMessage 是因为 keybd_event 是全局键，窗口不在前台就全打空。"""
-    if not hwnd:
-        return
-    ctypes.windll.user32.PostMessageW(hwnd, 0x100 if down else 0x101, vk, 0)
+    ctypes.windll.user32.PostMessageW(ctypes.c_void_p(hwnd), 0x100 if down else 0x101, vk, 0)
 
 
-def _tap(hwnd: int, vk: int, hold: float = 0.01) -> None:
-    """按一下。hold 是按住时长——游戏对 I（停摇）似乎按帧采样，
-    30ms 常常一个逻辑帧都没覆盖到，所以 I 单独给长一点的 hold。"""
-    _post(hwnd, vk, True)
-    time.sleep(hold)
-    _post(hwnd, vk, False)
+class _FruitInput:
+    """Only the bound controller's window owns this round's key presses."""
 
+    def __init__(self, context, lease):
+        self.context = context
+        self.lease = lease
+        self.held = set()
 
-def _release_all(hwnd: int) -> None:
-    for vk in ALL_KEYS:
-        _post(hwnd, vk, False)
+    def send(self, key, down):
+        if down:
+            _check(self.context)
+        self.lease.require_identity()
+        _post(self.lease.hwnd, key, down)
+        if down:
+            self.held.add(key)
+        else:
+            self.held.discard(key)
+
+    def tap(self, key, hold=0.01):
+        self.send(key, True)
+        try:
+            time.sleep(hold)
+        finally:
+            self.send(key, False)
+
+    def release(self):
+        error = None
+        for key in tuple(self.held):
+            try:
+                self.send(key, False)
+            except OSError as exc:
+                # A failed send must not strand other keys on the same window.
+                # Identity is still checked on every release.
+                error = exc
+        if error is not None:
+            raise error
 
 
 # ---------------------------------------------------------------- 截图
 
 
-def _grab(ctx: Context) -> np.ndarray | None:
+def _grab(ctx: Context) -> np.ndarray:
     """抓一帧 BGR。MFA 给的是「画布」，游戏内容只贴在左上，黑边先裁掉。"""
-    ctrl = ctx.tasker.controller
-    # MAA 自带截图缩放：短边缩到 720 就等价于把窗口统一成 1147x720
-    # （造梦盒子的客户区比例固定 1.593，短边 720 → 长边必然是 1147）。
-    # 以前这里用 use_raw_size(True) 关掉了缩放，窗口一变形就全错位。
-    # 每帧都确认一次（节流 5 秒）：九转炼丹会把全局开关临时打开，只设一次会漏。
-    try:
-        from view_scale import ensure_view_scale
+    from view_scale import ensure_view_scale
+    ensure_view_scale(ctx.tasker.controller)
+    img = _grab_raw(ctx)
+    return _trim_border(img)
 
-        ensure_view_scale(ctrl, quiet=False, throttle=5.0)
-    except Exception:                                     # noqa: BLE001
-        pass
-    job = ctrl.post_screencap()
-    job.wait()
-    img = job.get()
-    if img is None:
-        return None
-    img = np.ascontiguousarray(img)
-    if img.ndim == 3 and img.shape[2] == 4:
-        img = cv2.cvtColor(img, cv2.COLOR_BGRA2BGR)
-    nz = np.any(img[:, :, :3] > 8, axis=2)
-    if nz.any():
-        rs = np.where(nz.any(axis=1))[0]
-        cs = np.where(nz.any(axis=0))[0]
-        img = img[rs.min():rs.max() + 1, cs.min():cs.max() + 1]
-    return np.ascontiguousarray(img)
+
+def _trim_border(img):
+    # One byte per pixel, instead of allocating a BGR boolean cube and reducing it twice.
+    if cv2 is None:
+        active = img.max(axis=2) > 8
+        rows, cols = np.flatnonzero(active.any(axis=1)), np.flatnonzero(active.any(axis=0))
+        return np.ascontiguousarray(img[rows[0]:rows[-1]+1, cols[0]:cols[-1]+1]) if rows.size else img
+    mask = cv2.inRange(img, (0, 0, 0), (8, 8, 8))
+    cv2.bitwise_not(mask, mask)
+    x, y, width, height = cv2.boundingRect(mask)
+    if not width:
+        return img
+    return np.ascontiguousarray(img[y:y + height, x:x + width])
 
 
 # ---------------------------------------------------------------- 识别
@@ -859,7 +863,7 @@ def _wait_stable(context: Context, ctrl) -> None:
                 _log("画面已稳定（diff=%.1f）" % diff)
                 return
         prev = img
-        time.sleep(0.2)
+        _wait(context, 0.2)
     _log("等画面稳定超时，继续")
 
 
@@ -890,6 +894,7 @@ def _button_is_gray(frame, box) -> bool:
 
 @AgentServer.custom_action("fuguo_click_icon")
 class FuguoClickIcon(CustomAction):
+    @_activity
     def run(self, context, argv) -> bool:
         box = list(getattr(argv, "box", []) or [])
         if len(box) < 4:
@@ -901,10 +906,10 @@ class FuguoClickIcon(CustomAction):
         cx = x + w // 2
         cy = y + h // 2 - int(round(h * 0.18))
         _log("点图标：框 %s -> 点击 (%d, %d)" % (box, cx, cy))
-        context.tasker.controller.post_click(cx, cy).wait()
+        _click(context, cx, cy)
         # 面板是滑出动画，点完立刻截图会拍到半开的界面，
         # 下一步的「进入副本」OCR 就会落空。
-        time.sleep(1.2)
+        _wait(context, 1.2)
         return True
 
 
@@ -917,14 +922,13 @@ class FuguoEnterStage(CustomAction):
     「本日已完成」。改成点一下看结果：进去副本后右上角一定有「积分」。
     """
 
+    @_activity
     def run(self, context: Context, argv) -> bool:
         try:
-            from script_task import capture
-
             box = None
             for attempt in range(3):
                 if attempt:
-                    time.sleep(0.6)
+                    _wait(context, 0.6)
                 frame = capture(context)
                 detail = context.run_recognition("福果来_读进入副本", frame)
                 for text, b in _boxes_of(detail):
@@ -940,12 +944,12 @@ class FuguoEnterStage(CustomAction):
             cy = box[1] + box[3] // 2
             _log("进入副本：点 (%d, %d)" % (cx, cy))
             before = frame.copy()
-            context.tasker.controller.post_click(cx, cy).wait()
+            _click(context, cx, cy)
             # 不看界面内容，只看画面有没有变：点完连着抓三帧，
             # 只要有一帧跟点之前差得够多，就说明真进了副本（换场景了）。
             moved = 0.0
             for _ in range(3):
-                time.sleep(0.5)
+                _wait(context, 0.5)
                 now_frame = capture(context)
                 if now_frame.shape != before.shape:
                     moved = 999.0
@@ -960,6 +964,8 @@ class FuguoEnterStage(CustomAction):
                 target = "福果来_本日已完成"
             context.override_pipeline({"福果来_检查进入副本": {"next": [target]}})
             return True
+        except (Cancelled, CaptureUnavailable):
+            raise
         except Exception as error:  # noqa: BLE001
             _log("进入副本判断失败：" + str(error))
             return False
@@ -969,6 +975,7 @@ class FuguoEnterStage(CustomAction):
 class FuguoDailyDone(CustomAction):
     """本日福果来活动已完成：往 GUI 日志窗推一行。"""
 
+    @_activity
     def run(self, context: Context, argv) -> bool:
         msg = "本日福果来活动已完成"
         _log(msg)
@@ -977,30 +984,11 @@ class FuguoDailyDone(CustomAction):
 
 
 def _grab_raw(ctx):
-    """取一帧 1147x720 的截图。FramePool 是唯一允许的方式。
-
-    `set_screenshot_use_raw_size(True)` 不走 FramePool（21ms → 2000ms），
-    还会把 controller 状态搅乱，已全部去掉。
-    """
-    from script_task import capture
-    frame = None
-    for attempt in range(1, 3):                       # 刚点完那一帧偶尔拿不到，重试一次
-        try:
-            frame = capture(ctx)
-        except Exception as error:                    # noqa: BLE001
-            _log("取帧失败（第 %d 次）：%s" % (attempt, error))
-            frame = None
-        if frame is not None:
-            break
-        time.sleep(0.2)
-    if frame is None:
-        return None
-    img = np.ascontiguousarray(frame)
-    if img.ndim == 3 and img.shape[2] == 4:
-        img = cv2.cvtColor(img, cv2.COLOR_BGRA2BGR)
+    """The shared capture routine owns cancellation and transient retries."""
+    img = np.ascontiguousarray(capture(ctx))
+    if img.shape[2] == 4:
+        return cv2.cvtColor(img, cv2.COLOR_BGRA2BGR)
     return img
-
-
 
 
 _QUESTION_TPL = "richanghuodong/shenmishangdianwenhao.png"
@@ -1060,6 +1048,7 @@ class ShopCheckTier(CustomAction):
     """看某一档有没有问号：有 = 还没开放（返回 True → next 回去补第一档），
     没有 = 已开放（返回 False → on_error 去买这一档）。"""
 
+    @_activity
     def run(self, context, argv) -> bool:
         params = _as_dict(getattr(argv, "custom_action_param", None))
         tier = int(params.get("tier") or 0)
@@ -1110,7 +1099,7 @@ _DC_COL_STEP = 158.5                       # 组间距（1147 基准），实测
 _DC_GROUPS = 5                             # 一共五组
 
 
-def _douchong_reclick(context) -> bool:
+def _douchong_reclick(context, frame) -> bool:
     """在大地图菜单上重新找一次斗宠图标并点下去。
 
     图标点了没反应时（游戏卡一下 / 点击没落下去），画面会一直停在大地图，
@@ -1120,9 +1109,8 @@ def _douchong_reclick(context) -> bool:
                         "richanghuodong", "douchongdahui.png")
     try:
         tpl = cv2.imdecode(np.fromfile(path, dtype=np.uint8), cv2.IMREAD_COLOR)
-        frame = _grab_raw(context)
-    except Exception as error:                        # noqa: BLE001
-        _log("重点图标：读模板/取帧失败 %s" % error)
+    except Exception as error:
+        _log("重点图标：读模板失败 %s" % error)
         return False
     if tpl is None or frame is None or getattr(frame, "shape", None) is None:
         return False
@@ -1155,7 +1143,9 @@ def _douchong_reclick(context) -> bool:
     wx, wy = int(round(cx)), int(round(cy))
     _log("重点图标：点击 @ (%d, %d)" % (wx, wy))
     try:
-        context.tasker.controller.post_click(wx, wy).wait()
+        _click(context, wx, wy)
+    except (Cancelled, CaptureUnavailable):
+        raise
     except Exception as error:                        # noqa: BLE001
         _log("重点图标：点击失败 %s" % error)
         return False
@@ -1207,7 +1197,9 @@ def _douchong_back(context, frame) -> bool:
         pt = _DC_BACK_POINT
         _log("斗宠：模板没认出「返回」，按固定坐标点 %s" % (pt,))
     try:
-        context.tasker.controller.post_click(int(pt[0]), int(pt[1])).wait()
+        _click(context, int(pt[0]), int(pt[1]))
+    except (Cancelled, CaptureUnavailable):
+        raise
     except Exception as error:                        # noqa: BLE001
         _log("斗宠点返回失败：%s" % error)
         return False
@@ -1256,22 +1248,19 @@ class DouChongLeftCheck(CustomAction):
     >0       → 去点第 5 组。
     """
 
+    @_activity
     def run(self, context, argv) -> bool:
         # 点完「返回」回到斗宠主页有切换时间，立刻取帧会读不到次数，
         # 一回入口就又把标题点一遍。这里最多等 3 秒。
         for try_no in range(1, 7):
-            try:
-                frame = _grab_raw(context)
-            except Exception as error:                # noqa: BLE001
-                _log("斗宠读次数：第 %d 次取帧失败 %s" % (try_no, error))
-                frame = None
+            frame = _grab_raw(context)
             if frame is not None and getattr(frame, "shape", None) is not None:
                 left = _douchong_left(context, frame)
                 if left is not None:
                     _log("斗宠读次数：第 %d 次读到 %s" % (try_no, left))
                     return True
                 _log("斗宠读次数：第 %d 次读不到" % try_no)
-            time.sleep(0.5)
+            _wait(context, 0.5)
         _log("斗宠读次数：3 秒了还是读不到，回入口")
         return False
 
@@ -1280,12 +1269,9 @@ class DouChongLeftCheck(CustomAction):
 class DouChongZeroCheck(CustomAction):
     """次数 > 0 才继续打；== 0 收工。"""
 
+    @_activity
     def run(self, context, argv) -> bool:
-        try:
-            frame = _grab_raw(context)
-        except Exception as error:                    # noqa: BLE001
-            _log("斗宠判次数：取帧失败 %s" % error)
-            return False
+        frame = _grab_raw(context)
         if frame is None or getattr(frame, "shape", None) is None:
             _log("斗宠判次数：没取到画面")
             return False
@@ -1307,20 +1293,17 @@ class DouChongEnterCheck2(CustomAction):
     还读得到   = 没进，回入口重新来。
     """
 
+    @_activity
     def run(self, context, argv) -> bool:
         for try_no in range(1, 7):
-            try:
-                frame = _grab_raw(context)
-            except Exception as error:                # noqa: BLE001
-                _log("斗宠进战斗检查：第 %d 次取帧失败 %s" % (try_no, error))
-                frame = None
+            frame = _grab_raw(context)
             if frame is not None and getattr(frame, "shape", None) is not None:
                 left = _douchong_left(context, frame)
                 if left is None:
                     _log("斗宠进战斗检查：第 %d 次读不到次数，进了" % try_no)
                     return True
                 _log("斗宠进战斗检查：第 %d 次还能读到 %s" % (try_no, left))
-            time.sleep(0.5)
+            _wait(context, 0.5)
         _log("斗宠进战斗检查：3 秒了还读得到次数，没进去")
         return False
 
@@ -1334,26 +1317,22 @@ class DouChongWaitWin(CustomAction):
     到了读次数）。合并之后看到挑战成功就当场点返回，不依赖下一跳。
     """
 
+    @_activity
     def run(self, context, argv) -> bool:
         deadline = time.monotonic() + 180.0
         waited = 0.0
         while time.monotonic() < deadline:
-            try:
-                frame = _grab_raw(context)
-            except Exception:                         # noqa: BLE001
-                frame = None
+            frame = _grab_raw(context)
             if frame is not None and getattr(frame, "shape", None) is not None:
                 if _douchong_won(context, frame):
                     _log("斗宠等胜利：看到「挑战成功」，等 %.1f 秒" % waited)
-                    time.sleep(1.2)
-                    try:
-                        frame2 = _grab_raw(context)
-                    except Exception:                 # noqa: BLE001
-                        frame2 = frame
-                    _douchong_back(context, frame2)
-                    time.sleep(1.2)
+                    _wait(context, 1.2)
+                    frame2 = _grab_raw(context)
+                    if not _douchong_back(context, frame2):
+                        return False
+                    _wait(context, 1.2)
                     return True
-            time.sleep(0.5)
+            _wait(context, 0.5)
             waited += 0.5
         _log("斗宠等胜利：等了 %.0f 秒没看到「挑战成功」" % waited)
         return False
@@ -1367,17 +1346,14 @@ class DouChongRun(CustomAction):
     也不要因为一次 OCR 抖动就把当天的次数全丢了。
     """
 
+    @_activity
     def run(self, context, argv) -> bool:
         rounds = 0
         no_foe = 0                              # 连续几轮五组都找不到对手
         pick_group = 5                          # 当前想打哪一组，默认最右边那组
         fail_streak = 0                         # 连续几次点了没进战斗
         for round_no in range(1, 60):
-            try:
-                frame = _grab_raw(context)
-            except Exception as error:                # noqa: BLE001
-                _log("斗宠第%d轮：取帧失败 %s" % (round_no, error))
-                return True
+            frame = _grab_raw(context)
             if frame is None or getattr(frame, "shape", None) is None:
                 _log("斗宠第%d轮：没拿到画面" % round_no)
                 return True
@@ -1391,7 +1367,7 @@ class DouChongRun(CustomAction):
                 rounds += 1
                 fail_streak = 0
                 pick_group = 5                  # 打完一轮从第 5 组重新开始
-                time.sleep(1.0)
+                _wait(context, 1.0)
                 continue
 
             left = _douchong_left(context, frame)
@@ -1403,13 +1379,9 @@ class DouChongRun(CustomAction):
                 # 三种情况都不能当成「次数用完」，先等一下再读，最多等 20 秒。
                 waited = 0.0
                 while left is None and waited < 20.0:
-                    time.sleep(1.0)
+                    _wait(context, 1.0)
                     waited += 1.0
-                    try:
-                        frame = _grab_raw(context)
-                    except Exception as error:            # noqa: BLE001
-                        _log("斗宠：等待中取帧失败 %s" % error)
-                        continue
+                    frame = _grab_raw(context)
                     if frame is None or getattr(frame, "shape", None) is None:
                         continue
                     if _douchong_won(context, frame):
@@ -1441,24 +1413,22 @@ class DouChongRun(CustomAction):
                 _log("斗宠第%d轮：一组对手都找不到，重进斗宠（第 %d 次）"
                      % (round_no, no_foe))
                 _douchong_reclick(context, frame)
-                time.sleep(2.0)
+                _wait(context, 2.0)
                 pick_group = _DC_GROUPS
                 continue
             wx, wy = int(round(pt[0])), int(round(pt[1]))
             _log("斗宠：点击第 %d 组 @ (%d, %d)" % (pick_group, wx, wy))
             try:
-                context.tasker.controller.post_click(wx, wy).wait()
+                _click(context, wx, wy)
+            except (Cancelled, CaptureUnavailable):
+                raise
             except Exception as error:                # noqa: BLE001
                 _log("斗宠：点击失败 %s" % error)
                 return True
-            time.sleep(1.5)
+            _wait(context, 1.5)
 
             # 点完看有没有进战斗：还停在挑战列表（能读到次数）就是没进去
-            try:
-                after = _grab_raw(context)
-            except Exception as error:                # noqa: BLE001
-                _log("斗宠：点击后取帧失败 %s" % error)
-                return True
+            after = _grab_raw(context)
             if after is None or getattr(after, "shape", None) is None:
                 return True
             if _douchong_won(context, after):
@@ -1475,7 +1445,7 @@ class DouChongRun(CustomAction):
                     _log("斗宠：连点 %d 次都没进战斗，收工" % fail_streak)
                     return True
             # 既不是挑战成功、也读不到次数 —— 多半是战斗界面正在打，下一轮再判
-            time.sleep(1.2)
+            _wait(context, 1.2)
         _log("斗宠：达到 60 轮上限，收工")
         return True
 
@@ -1540,12 +1510,14 @@ def _xm_click_close(context, frame) -> bool:
         ky = frame.shape[0] / 720.0
     cx, cy = int(round(905 * kx)), int(round(60 * ky))
     try:
-        context.tasker.controller.post_click(cx, cy).wait()
+        _click(context, cx, cy)
+    except (Cancelled, CaptureUnavailable):
+        raise
     except Exception as error:                        # noqa: BLE001
         _log("须弥山：关弹窗失败 %s" % error)
         return False
     _log("须弥山：点叉 @ (%d, %d)" % (cx, cy))
-    time.sleep(1.2)
+    _wait(context, 1.2)
     return True
 
 
@@ -1570,7 +1542,9 @@ def _xm_click_text(context, frame, roi, keyword) -> bool:
         cx = int(box[0]) + int(box[2]) // 2
         cy = int(box[1]) + int(box[3]) // 2
         try:
-            context.tasker.controller.post_click(cx, cy).wait()
+            _click(context, cx, cy)
+        except (Cancelled, CaptureUnavailable):
+            raise
         except Exception as error:                    # noqa: BLE001
             _log("须弥山：点「%s」失败 %s" % (text, error))
             return False
@@ -1635,7 +1609,9 @@ def _xm_click_template(context, frame, tpl_name, roi) -> bool:
     cx = X + mp[0] + tw // 2
     cy = Y + mp[1] + th // 2
     try:
-        context.tasker.controller.post_click(cx, cy).wait()
+        _click(context, cx, cy)
+    except (Cancelled, CaptureUnavailable):
+        raise
     except Exception as error:                        # noqa: BLE001
         _log("须弥山：点 %s 失败" % tpl_name)
         return False
@@ -1696,13 +1672,16 @@ class XuMiShanRun(CustomAction):
     次数为 0 就关掉弹窗换下一个城。
     """
 
+    @_activity
     def run(self, context, argv) -> bool:
         try:
             return self._run(context, argv)
+        except (Cancelled, CaptureUnavailable):
+            raise
         except Exception as error:                    # noqa: BLE001
-            _log("须弥山：崩了 %s: %s" % (type(error).__name__, error))
+            _log("须弥山：异常中断 %s: %s" % (type(error).__name__, error))
             _log(traceback.format_exc().replace("\n", " | "))
-            return True
+            return False
 
     def _run(self, context, argv) -> bool:
         total = 0
@@ -1712,7 +1691,7 @@ class XuMiShanRun(CustomAction):
             _log("须弥山：第 %d 次判界面" % (wait_ms // 500 + 1))
             if _xm_ready(context, frame):
                 break
-            time.sleep(0.5)
+            _wait(context, 0.5)
             wait_ms += 500
             frame = _grab_raw(context)
             if frame is None or getattr(frame, "shape", None) is None:
@@ -1720,7 +1699,7 @@ class XuMiShanRun(CustomAction):
         _log("须弥山：等界面加载 %dms 后开始判断" % wait_ms)
         if wait_ms >= 5000:
             _log("须弥山：5 秒内没看到「守卫须弥山」，没进入须弥山")
-            return True
+            return False
 
         for city, roi in _XM_CITY_ROI.items():
             _log("须弥山：进 %s" % city)
@@ -1753,7 +1732,7 @@ class XuMiShanRun(CustomAction):
             if left is None or left <= 0:
                 _xm_focus("今日 %s 已完成" % city)
                 _xm_click_close(context, frame)
-                time.sleep(0.8)
+                _wait(context, 0.8)
                 continue
 
             # 点「开始速通」或「再次速通」
@@ -1764,10 +1743,10 @@ class XuMiShanRun(CustomAction):
                     continue
             total += 1
             _log("须弥山：%s 速通了第 %d 次" % (city, total))
-            time.sleep(2.5)
+            _wait(context, 2.5)
             frame = _grab_raw(context)
             _xm_click_close(context, frame)
-            time.sleep(1.0)
+            _wait(context, 1.0)
             # 关掉弹窗后再读一次次数，用完就自己跳到下一个城
             frame = _grab_raw(context)
             ch2 = _xm_challenge_times(context, frame)
@@ -1795,7 +1774,7 @@ def _xm_wait(context, probe, tries=10, gap=0.4):
             value = None
         if value is not None:
             return value, frame
-        time.sleep(gap)
+        _wait(context, gap)
     return None, frame
 
 
@@ -1860,39 +1839,31 @@ def _jingjichang_left(context, frame) -> int | None:
     return None
 
 
-def _jingjichang_tong(context, frame):
-    """找最右那组旁边那颗「通」圆章，返回点击点（1147 基准）或 None。
-
-    用模板匹配而不是固定 roi：那颗「通」的位置不固定，固定 roi 会打偏。
-    roi 开得比第 5 组图标大一圈，把位置漂移的空间留出来。
-    """
-    path = os.path.join(_SHOP_ROOT, "resource", "base", "image",
-                        "richanghuodong", "jingjichang_tong.png")
-    try:
-        tpl = cv2.imdecode(np.fromfile(path, dtype=np.uint8), cv2.IMREAD_COLOR)
-    except Exception as error:                        # noqa: BLE001
-        _log("竞技场读通模板失败：%s" % error)
-        return None
+@lru_cache(maxsize=4)
+def _sweep_template(width, height):
+    """Cache the scaled icon and its mask for the current viewport."""
+    path = _SHOP_ROOT / "resource/base/image/richanghuodong/jingjichang_tong.png"
+    tpl = cv2.imdecode(np.fromfile(path, dtype=np.uint8), cv2.IMREAD_COLOR)
     if tpl is None:
-        return None
-    kx = frame.shape[1] / 1147.0
-    ky = frame.shape[0] / 720.0
-    x, y, w, h = _JJ_TONG_ROI
-    x, y = int(round(x * kx)), int(round(y * ky))
-    w, h = int(round(w * kx)), int(round(h * ky))
+        raise ValueError("竞技场挑战按钮模板无法读取。")
+    size = (round(tpl.shape[1] * width / 1147), round(tpl.shape[0] * height / 720))
+    mask = cv2.bitwise_not(cv2.inRange(tpl, (0, 201, 0), (79, 255, 79)))
+    return (cv2.resize(tpl, size, interpolation=cv2.INTER_AREA),
+            cv2.resize(mask, size, interpolation=cv2.INTER_NEAREST))
+
+
+def _jingjichang_tong(context, frame):
+    """Return the rightmost group's match in controller coordinates."""
+    height, width = frame.shape[:2]
+    kx, ky = width / 1147.0, height / 720.0
+    x, y, w, h = _scale_roi(_JJ_TONG_ROI, frame)
     sub = frame[y:y + h, x:x + w]
-    if sub.size == 0:
+    scaled, matte = _sweep_template(width, height)
+    th, tw = scaled.shape[:2]
+    if th > sub.shape[0] or tw > sub.shape[1]:
         return None
-    tw = int(round(tpl.shape[1] * kx))
-    th = int(round(tpl.shape[0] * ky))
-    if tw > sub.shape[1] or th > sub.shape[0]:
-        _log("竞技场：模板比搜索区大 tpl=%dx%d sub=%dx%d" % (tw, th, sub.shape[1], sub.shape[0]))
-        return None
-    scaled = cv2.resize(tpl, (tw, th), interpolation=cv2.INTER_AREA)
-    _b, _g, _r = cv2.split(tpl.astype(np.int16))
-    matte = np.where((_g > 200) & (_r < 80) & (_b < 80), 0, 255).astype(np.uint8)
-    matte = cv2.resize(matte, (tw, th), interpolation=cv2.INTER_NEAREST)
     res = cv2.matchTemplate(sub, scaled, cv2.TM_CCOEFF_NORMED, mask=matte)
+    res[~np.isfinite(res)] = -1
     _mn, mx, _mp, mp = cv2.minMaxLoc(res)
     _log("竞技场找通：best=%.3f at=(%d,%d)" % (mx, x + mp[0], y + mp[1]))
     if mx < 0.70:
@@ -1934,13 +1905,9 @@ class JingJiChangEnterCheck(CustomAction):
     重新导航 —— 绝不能因为「图标没认出来」就直接开始点挑战。
     """
 
+    @_activity
     def run(self, context, argv) -> bool:
-        from script_task import capture
-        try:
-            frame = capture(context)
-        except Exception as error:                      # noqa: BLE001
-            _log("竞技场判界面：取帧失败 %s" % error)
-            return False
+        frame = capture(context)
         if _jingjichang_ready(context, frame):
             _log("竞技场判界面：已经在竞技场里")
             return True
@@ -1956,85 +1923,38 @@ class JingJiChangRun(CustomAction):
     继续点下一个通就行。
     """
 
+    @_activity
     def run(self, context, argv) -> bool:
-        try:
-            return self._run(context, argv)
-        except Exception as error:                    # noqa: BLE001
-            import traceback
-            _log("竞技场：崩了 %s: %s" % (type(error).__name__, error))
-            _log(traceback.format_exc().replace("\n", " | "))
-            return True
+        return self._run(context, argv)
 
     def _run(self, context, argv) -> bool:
-        _log("竞技场：进入 run（box=%s）" % (list(getattr(argv, "box", []) or []),))
-        rounds = 0
-        for round_no in range(1, 200):
-            _log("竞技场第%d轮：开始截屏" % round_no)
-            try:
+        # Read the counter and the target from the same frame. The first
+        # frame may still show the menu. Later frames can show a transition.
+        budget = 199
+        for attempt in range(200):
+            for probe in range(11 if attempt == 0 else 14):
+                if probe or attempt:
+                    _wait(context, 0.5 if attempt == 0 else 0.15)
                 frame = _grab_raw(context)
-            except Exception as error:                # noqa: BLE001
-                _log("竞技场：截屏异常 %s" % error)
-                return False
-            shape = getattr(frame, "shape", None)
-            _log("竞技场第%d轮：帧 %s" % (round_no, shape))
-            if frame is None or shape is None:
-                _log("竞技场第%d轮：没拿到画面" % round_no)
-                return False
-
-            # 刚点完图标那一帧可能还是菜单，先等竞技场界面出来再判。
-            # 认「今日剩余挑战次数」这行字——大地图菜单里没有它。
-            if round_no == 1:
-                wait_ms = 0
-                for _ in range(10):                       # 最多等 5 秒
-                    _log("竞技场：第 %d 次判界面" % (wait_ms // 500 + 1))
-                    if _jingjichang_ready(context, frame):
+                left = _jingjichang_left(context, frame)
+                if left == 0:
+                    _log("竞技场：次数已用完")
+                    return True
+                if left is not None:
+                    point = _jingjichang_tong(context, frame)
+                    if point is not None:
                         break
-                    time.sleep(0.5)
-                    wait_ms += 500
-                    try:
-                        frame = _grab_raw(context)
-                    except Exception as error:            # noqa: BLE001
-                        _log("竞技场：等待中截屏异常 %s" % error)
-                        break
-                    if getattr(frame, "shape", None) is None:
-                        break
-                _log("竞技场：等界面加载 %dms 后开始判断" % wait_ms)
-                if wait_ms >= 5000:
-                    _log("竞技场：5 秒内没看到挑战次数，没进入竞技场")
-                    return False
-
-            left = _jingjichang_left(context, frame)
-            _log("竞技场第%d轮：剩余挑战次数 %s" % (round_no, "读不到" if left is None else left))
-            if left is not None and left <= 0:
-                _log("竞技场：次数用完，收工（打了 %d 次）" % rounds)
-                return True
-
-            pt = _jingjichang_tong(context, frame)
-            _log("竞技场第%d轮：通位置 %s" % (round_no, pt))
-            if pt is None:
-                _log("竞技场第%d轮：没找到通，收工" % round_no)
-                return False
-            wx, wy = int(round(pt[0])), int(round(pt[1]))
-            _log("竞技场第%d轮：点通 @ (%d, %d)" % (round_no, wx, wy))
-            try:
-                context.tasker.controller.post_click(wx, wy).wait()
-            except Exception as error:                # noqa: BLE001
-                _log("竞技场：点击失败 %s" % error)
-                return False
-            rounds += 1
-            # 不再固定等 2 秒：一直取帧试，能重新认出「通」就往下走（最多等 2 秒）
-            waited = 0
-            while waited < 2000:
-                time.sleep(0.15)
-                waited += 150
-                probe = _grab_raw(context)
-                if probe is None or getattr(probe, "shape", None) is None:
-                    continue
-                if _jingjichang_tong(context, probe) is not None:
-                    break
-            _log("竞技场第%d轮：等了 %dms" % (round_no, waited))
-        _log("竞技场：达到 200 轮上限，收工")
-        return True
+            else:
+                reason = "未识别到挑战次数" if left is None else "未找到可用的挑战按钮"
+                _log("扫荡竞技场：" + reason)
+                return _activity_error(argv, 'sweep_count_unknown' if left is None else 'sweep_target_missing')
+            # 一开始已读到剩余次数，额外保留两次漏点机会。沿用同一帧，避免读数不变时重复输入。
+            if attempt == 0:
+                budget = min(budget, left + 2)
+            if attempt >= budget:
+                _log("扫荡竞技场：达到操作上限，仍有剩余次数。")
+                return _activity_error(argv, 'sweep_limit')
+            _click(context, round(point[0]), round(point[1]))
 
 
 @AgentServer.custom_action("shop_run")
@@ -2050,15 +1970,11 @@ class ShopRun(CustomAction):
     只在开头取一次原始尺寸帧来算缩放比，之后循环全用 1147 的快速帧。
     """
 
+    @_activity
     def run(self, context, argv) -> bool:
         records: list[str] = []
         for round_no in range(1, 40):
-            try:
-                from script_task import capture
-                frame = capture(context)
-            except Exception as error:                    # noqa: BLE001
-                _log("商店第%d轮：截图失败 %s" % (round_no, error))
-                return self._finish(records)
+            frame = capture(context)
             if frame is None or getattr(frame, "shape", None) is None:
                 _log("商店第%d轮：没拿到画面" % round_no)
                 return self._finish(records)
@@ -2079,6 +1995,8 @@ class ShopRun(CustomAction):
                 name = ""
                 try:
                     name = _shop_item_name(context, [cx - 30, cy + 20, 60, 20], frame)
+                except (Cancelled, CaptureUnavailable):
+                    raise
                 except Exception:                         # noqa: BLE001
                     pass
                 label = "购买第%d档 %s" % (tier, name) if name else "购买第%d档" % tier
@@ -2088,14 +2006,16 @@ class ShopRun(CustomAction):
                 _gui(label)
                 _log("商店：%s（%.3f）点击 (%d, %d)" % (label, score, cx, cy))
                 try:
-                    context.tasker.controller.post_click(cx, cy).wait()
+                    _click(context, cx, cy)
+                except (Cancelled, CaptureUnavailable):
+                    raise
                 except Exception as error:                # noqa: BLE001
                     _log("商店：点击失败 %s" % error)
                     return self._finish(records)
-                time.sleep(0.55)
+                _wait(context, 0.55)
                 # 买第 5 档之后再买第 1 档会弹「珍宝商店将会关闭，你确定购买吗？」
                 if _shop_confirm(context):
-                    time.sleep(0.4)
+                    _wait(context, 0.4)
                 bought = True
                 break
             if not bought:
@@ -2118,6 +2038,7 @@ class ShopBuy(CustomAction):
     再点下去只会白点。返回 False 让 pipeline 走 on_error 收工。
     """
 
+    @_activity
     def run(self, context, argv) -> bool:
         left = _shop_left(context)
         _log("购买前次数检查：%s" % ("读不到" if left is None else left))
@@ -2130,7 +2051,7 @@ class ShopBuy(CustomAction):
             return False
         cx = int(box[0]) + int(box[2]) // 2
         cy = int(box[1]) + int(box[3]) // 2
-        context.tasker.controller.post_click(cx, cy).wait()
+        _click(context, cx, cy)
         _log("购买：点击 (%d, %d)" % (cx, cy))
         params = _as_dict(getattr(argv, "custom_action_param", None))
         tier = int(params.get("tier") or 0)
@@ -2140,7 +2061,7 @@ class ShopBuy(CustomAction):
             label = "**%s**" % label
         _write_shop_gui(label)
         _log("商品名：%s" % (name or "读不到"))
-        time.sleep(0.4)
+        _wait(context, 0.4)
         return True
 
 
@@ -2172,23 +2093,18 @@ def _fg_left(context, frame) -> int | None:
 class FuguoEnterCheck(CustomAction):
     """点「进入副本」前先看剩余奖励次数。
 
-    次数为 0 返回 False：pipeline 走 on_error 到结束节点，
-    同时把「本日福果来已完成」推到 MFA 日志窗。
-    读不到次数时按还有次数处理，宁可多跑一轮也不要漏跑。
+    只有确实读到零才主动跳到结束节点。捕获失败仍按任务失败处理。
+    读不到次数时沿用原流程尝试进场。
     """
 
+    @_activity
     def run(self, context, argv) -> bool:
-        from script_task import capture
-
-        meta = sys.argv[-1] if len(sys.argv) > 0 else ""
-        del meta
-
         frame = capture(context)
         left = _fg_left(context, frame)
         _log("福果来次数：%s" % ("读不到" if left is None else left))
         if left is not None and left <= 0:
             print("info: [福果来] 本日福果来已完成", file=sys.stderr, flush=True)
-            return False
+            return context.override_next("福果来_判次数", ["福果来_结束"])
         return True
 
 
@@ -2201,10 +2117,9 @@ class ShopRemaining(CustomAction):
     （宁可多买一轮，也不要漏买）。
     """
 
+    @_activity
     def run(self, context, argv) -> bool:
         try:
-            from script_task import capture
-
             frame = capture(context)
             detail = context.run_recognition("神秘商店_读次数", frame)
             text = ""
@@ -2228,6 +2143,8 @@ class ShopRemaining(CustomAction):
                 _log("购买次数已用完，收工")
                 return False
             return True
+        except (Cancelled, CaptureUnavailable):
+            raise
         except Exception as error:  # noqa: BLE001
             _log("购买次数：识别异常 %s，按还有次数处理" % error)
             return True
@@ -2237,18 +2154,15 @@ class ShopRemaining(CustomAction):
 class FuguoCheckScore(CustomAction):
     """挑战成功页读「获得积分：NNN」：达标领奖，不达标回地图重跑一轮。"""
 
+    @_activity
     def run(self, context: Context, argv) -> bool:
-        image = getattr(argv, "image", None)
         score = None
-        # run_recognition 必须给 ndarray：argv.image 是包装类型，
-        # 传进去报 "value must be a numpy.ndarray"，不传又报缺参数。
-        # 自己现抢一帧（script_task.capture 里就是 post_screencap 的 ndarray）。
         try:
-            from script_task import capture
-
             frame = capture(context)
             detail = context.run_recognition("福果来_读积分", frame)
             _log("读积分：detail=%r frame=%s" % (type(detail).__name__, frame.shape))
+        except (Cancelled, CaptureUnavailable):
+            raise
         except Exception as error:  # noqa: BLE001
             _log("读积分调用失败：" + str(error))
             detail = None
@@ -2268,12 +2182,8 @@ class FuguoCheckScore(CustomAction):
         line = "本局获得积分：%d（%s）" % (score, "达标，领奖" if score >= 600 else "不达 600，回地图重跑")
         _log(line)
         _write_gui(line)
-        try:
-            context.override_pipeline({"福果来_结算": {"next": [target]}})
-        except Exception as error:  # noqa: BLE001
-            _log("覆盖 next 失败：" + str(error))
-            return score >= 600
-        return True
+        return context.override_next("福果来_结算", [target])
+
 
 @AgentServer.custom_action("voyage_click_icon")
 class VoyageClickIcon(CustomAction):
@@ -2284,10 +2194,9 @@ class VoyageClickIcon(CustomAction):
     两种窗口尺寸下比例都是 (0.619, 0.187)，按比例点。
     """
 
+    @_activity
     def run(self, context, argv) -> bool:
         try:
-            from script_task import capture
-
             frame = capture(context)
             if frame is None or getattr(frame, "shape", None) is None:
                 _log("点航海寻宝图标：截图失败")
@@ -2295,8 +2204,10 @@ class VoyageClickIcon(CustomAction):
             height, width = frame.shape[0], frame.shape[1]
             cx, cy = int(round(width * 0.619)), int(round(height * 0.187))
             _log("点航海寻宝图标 @ (%d, %d)" % (cx, cy))
-            context.tasker.controller.post_click(cx, cy).wait()
+            _click(context, cx, cy)
             return True
+        except (Cancelled, CaptureUnavailable):
+            raise
         except Exception:  # noqa: BLE001
             _log("点航海寻宝图标失败：" + traceback.format_exc())
             return False
@@ -2312,10 +2223,9 @@ class FuguoClickArrow(CustomAction):
     两种窗口尺寸实测都是 (0.750w, 0.076h)。
     """
 
+    @_activity
     def run(self, context, argv) -> bool:
         try:
-            from script_task import capture
-
             frame = capture(context)
             if frame is None or getattr(frame, "shape", None) is None:
                 _log("点菜单箭头：截图失败")
@@ -2323,8 +2233,10 @@ class FuguoClickArrow(CustomAction):
             height, width = frame.shape[0], frame.shape[1]
             cx, cy = int(round(width * 0.750)), int(round(height * 0.076))
             _log("点菜单箭头 @ (%d, %d)" % (cx, cy))
-            context.tasker.controller.post_click(cx, cy).wait()
+            _click(context, cx, cy)
             return True
+        except (Cancelled, CaptureUnavailable):
+            raise
         except Exception:  # noqa: BLE001
             _log("点菜单箭头失败：" + traceback.format_exc())
             return False
@@ -2340,16 +2252,17 @@ class FuguoFindIcon(CustomAction):
     按颜色找连通块，两种窗口尺寸下都只有一个候选。
     """
 
+    @_activity
     def run(self, context, argv) -> bool:
         try:
             return self._run_impl(context, argv)
+        except (Cancelled, CaptureUnavailable):
+            raise
         except Exception:  # noqa: BLE001
             _log("点图标失败：exception: " + traceback.format_exc())
             return False
 
     def _run_impl(self, context, argv) -> bool:
-        from script_task import capture
-
         frame = capture(context)
         if frame is None or getattr(frame, "shape", None) is None:
             _log("点图标：截图失败")
@@ -2371,7 +2284,7 @@ class FuguoFindIcon(CustomAction):
             _log("点图标：菜单里没找到绿色树")
             return False
         _log("点图标：绿色树 @ (%d, %d)，面积 %d" % (best[1], best[2], best[0]))
-        context.tasker.controller.post_click(best[1], best[2]).wait()
+        _click(context, best[1], best[2])
         return True
 
 
@@ -2379,14 +2292,26 @@ class FuguoFindIcon(CustomAction):
 class FuguoRun(CustomAction):
     """接果子的主循环：抓帧 -> 守护兽预警 -> 结算 -> 走位 -> 技能。"""
 
+    @_activity
     def run(self, context: Context, argv) -> bool:
         try:
-            return self._run_impl(context, argv)
-        except Exception:  # noqa: BLE001
-            _log("异常：\n" + traceback.format_exc())
-            return False
+            hwnd = controller_hwnd(context.tasker.controller)
+            if hwnd is None:
+                _log("福果来：未绑定游戏窗口")
+                return _activity_error(argv, "window_lost")
+            with WindowLease(hwnd, adapt=False) as lease:
+                keys = _FruitInput(context, lease)
+                try:
+                    return self._run_impl(context, argv, keys)
+                finally:
+                    keys.release()
+        except (Cancelled, CaptureUnavailable):
+            raise
+        except (RuntimeError, OSError) as error:
+            _log("福果来已停止：%s" % error)
+            return _activity_error(argv, "window_lost")
 
-    def _apply_direction(self, hwnd: int, holding: dict, direction: int) -> int:
+    def _apply_direction(self, keys: _FruitInput, holding: dict, direction: int) -> int:
         """把方向落到 A/D 按键上。
 
         每帧都重发一次 keydown：PostMessage 会丢包，之前只在状态变化时发，
@@ -2395,14 +2320,14 @@ class FuguoRun(CustomAction):
         want = "D" if direction > 0 else ("A" if direction < 0 else None)
         for key in ("A", "D"):
             if key == want:
-                _post(hwnd, _MOVE_KEYS[key], 1)
+                keys.send(_MOVE_KEYS[key], True)
                 holding[key] = True
             elif holding[key]:
-                _post(hwnd, _MOVE_KEYS[key], 0)
+                keys.send(_MOVE_KEYS[key], False)
                 holding[key] = False
         return direction
 
-    def _steer(self, hwnd: int, img, targets, holding: dict,
+    def _steer(self, keys: _FruitInput, img, targets, holding: dict,
                target_x: int | None, reach_tol: float | None = None) -> int:
         """按果子位置移动，返回这一帧的方向。
 
@@ -2412,9 +2337,9 @@ class FuguoRun(CustomAction):
         if not targets or target_x is None:
             self._lock = 0
             self._last_dir = 0
-            return self._apply_direction(hwnd, holding, 0)
+            return self._apply_direction(keys, holding, 0)
         tol = VIS["reach_tolerance"] * (img.shape[1] / 1920.0) if reach_tol is None else reach_tol
-        now = time.time()
+        now = time.monotonic()
         if self._lock != 0:
             ahead = [x for (x, _y, _k) in targets if (x - target_x) * self._lock > 0]
             behind = [t for t in targets if (t[0] - target_x) * self._lock < 0]
@@ -2435,7 +2360,7 @@ class FuguoRun(CustomAction):
             )
             if direction != 0:
                 self._lock = direction
-                self._lock_at = time.time()
+                self._lock_at = time.monotonic()
         # 已经贴到屏幕边缘就别再往外走了，不然会一直贴着墙挤
         if target_x is not None:
             if direction > 0 and target_x > img.shape[1] * 0.94:
@@ -2443,41 +2368,40 @@ class FuguoRun(CustomAction):
             elif direction < 0 and target_x < img.shape[1] * 0.06:
                 direction = 0
         self._last_dir = direction
-        return self._apply_direction(hwnd, holding, direction)
+        return self._apply_direction(keys, holding, direction)
 
-    def _claim(self, ctrl, box) -> bool:
+    def _claim(self, context, keys, box) -> bool:
         x = box[0] + box[2] // 2
         y = box[1] + box[3] // 2
         _log("点领取奖励 (%d,%d)" % (x, y))
+        keys.lease.require_identity()
         try:
-            ctrl.post_click(x, y).wait()
+            _click(context, x, y)
+        except (Cancelled, CaptureUnavailable):
+            raise
         except Exception as exc:  # noqa: BLE001
             _log("领取失败：%s" % exc)
             return False
-        time.sleep(2.0)
+        _wait(context, 2.0)
         return True
 
-    def _run_impl(self, context: Context, argv) -> bool:
-        ctrl = context.tasker.controller
-        hwnd = _find_hwnd()
-        if not hwnd:
-            _log("找不到游戏窗口")
-            return False
-        _log("窗口句柄 0x%X，开始接果子" % hwnd)
-
+    def _run_impl(self, context: Context, argv, keys: _FruitInput) -> bool:
+        keys.lease.require_identity()
         # 切场景那一两秒画面是黑的，直接跑会在一张没有八戒的图上空转，
         # 表现就是「进去了但不动」。先等认出八戒（头巾）再正式开循环。
-        wait_until = time.time() + 10.0
-        while time.time() < wait_until:
+        wait_until = time.monotonic() + 10.0
+        while time.monotonic() < wait_until:
             if context.tasker.stopping:
                 _log("等待进场时被停止")
-                return True
+                return False
             probe = _grab(context)
-            if probe is not None and _player_x(probe) is not None:
+            ready_x = _player_x(probe)
+            if ready_x is not None:
                 _log("进场就绪，开始接果子")
                 break
-            time.sleep(0.2)
+            _wait(context, 0.2)
         else:
+            probe = ready_x = None
             _log("等了 10 秒仍没认出八戒，照常开始（可能这一局画面异常）")
 
         holding = {"A": False, "D": False}
@@ -2491,36 +2415,30 @@ class FuguoRun(CustomAction):
         small_run = 0
         paused = False
         pause_started = 0.0
-        i_check_at = 0.0
         last_i_press = 0.0
         tree_base = 0
         last_u = last_y = last_o = 0.0
         last_probe = 0.0
         last_report = 0.0
-        started = time.time()
+        started = time.monotonic()
         self._lock = 0
         self._lock_at = 0.0
         self._last_dir = 0
 
         _last_frame = None
         _still = 0
-
         while True:
-            now = time.time()
-            if context.tasker.stopping:
-                _log("收到停止请求")
-                _release_all(hwnd)
-                return True
+            _check(context)
+            now = time.monotonic()
             if now - started > VIS["round_timeout"]:
-                _log("一局跑完（%.0fs），退出" % (now - started))
-                _release_all(hwnd)
-                return True
+                _log("福果来超过 %.0f 秒仍未识别到结算，停止本轮。" % (now - started))
+                return _activity_error(argv, "activity_timeout")
 
-            img = _grab(context)
-            if img is None:
-                time.sleep(VIS["frame_sleep"])
-                continue
-
+            if probe is not None:
+                img, px = probe, ready_x
+                probe = None
+            else:
+                img, px = _grab(context), None
             # 游戏窗口一失去焦点就暂停，画面上浮出「当前失去焦点，请点我继续游戏」，
             # 整帧完全静止 —— 表现就是「进去了但不动」。连续 20 帧（约 2 秒）
             # 一模一样就点一下画面中央把提示点掉。
@@ -2531,22 +2449,26 @@ class FuguoRun(CustomAction):
                     _still = 0
             else:
                 _still = 0
-            _last_frame = img.copy()
+            _last_frame = img
             if _still >= 20:
                 _log("画面连续 %d 帧没变化，点一下中央（游戏失去焦点会暂停）" % _still)
                 _h, _w = int(img.shape[0]), int(img.shape[1])
+                keys.lease.require_identity()
                 try:
-                    ctrl.post_click(_w // 2, _h // 2).wait()
+                    _click(context, _w // 2, _h // 2)
+                except (Cancelled, CaptureUnavailable):
+                    raise
                 except Exception as error:              # noqa: BLE001
                     _log("点中央失败 %s" % error)
                 _still = 0
-                time.sleep(0.3)
+                _wait(context, 0.3)
+                continue
 
             # ① 守护兽气泡：优先级最高，每帧第一件事就是看它。
             # 决策窗口只有一两秒，等走位/捡果子的逻辑跑完再判就已经被抓住了。
             # 树冠区（画面 40% 以上）的候选个数：摇树时不断有新果子从树上冒出，
             # 停住之后这个数就不再增长——用它确认「I 到底停没停住」。
-            # 这里先用上一帧的结果，等下面真检测完会更新成当前帧的。
+            # 使用上一帧的结果，当前帧检测完成后会更新 prev_fruits。
             tree_now = sum(1 for (_x, _y, _k) in (prev_fruits or [])
                            if _y < img.shape[0] * 0.40)
             guard = _guard_warning(img)
@@ -2556,24 +2478,24 @@ class FuguoRun(CustomAction):
                     pause_started = now
                     tree_base = tree_now
                     last_i_press = now
-                    _tap(hwnd, _SKILL_KEYS["I"], hold=0.06)
+                    keys.tap(_SKILL_KEYS["I"], hold=0.06)
                     _log("守护兽预警，按 I 停摇")
                 elif tree_now > tree_base:
                     # I 是切换键，按空了等于还在摇：树冠区还有新果子冒出来就再补一次
                     last_i_press = now
-                    _tap(hwnd, _SKILL_KEYS["I"], hold=0.06)
+                    keys.tap(_SKILL_KEYS["I"], hold=0.06)
                     _log("停摇没生效（树冠还有新果子），补按一次 I")
                     tree_base = tree_now
             elif paused and not guard and now - pause_started >= VIS["guard_recover_delay"]:
                 paused = False
                 last_i_press = now
-                _tap(hwnd, _SKILL_KEYS["I"], hold=0.06)
+                keys.tap(_SKILL_KEYS["I"], hold=0.06)
                 _log("泡泡消失，按 I 恢复摇树")
             elif paused and now - pause_started > VIS["pause_max"]:
                 # 泡泡挂着不消失就会一直停摇，树不摇就没果子
                 paused = False
                 last_i_press = now
-                _tap(hwnd, _SKILL_KEYS["I"], hold=0.06)
+                keys.tap(_SKILL_KEYS["I"], hold=0.06)
                 _log("暂停已超 %.0f 秒，强制恢复摇树" % VIS["pause_max"])
 
             # ② 果子：每帧只做一次颜色检测，结果缓存给下一帧做跟踪比对
@@ -2582,29 +2504,21 @@ class FuguoRun(CustomAction):
             cur = _detect_fruits(img)
             targets = _fruit_targets(cur, prev_fruits, dt, img.shape[1])
             prev_fruits = cur
-            # 树冠区（画面 40% 以上）的候选个数：摇树时不断有新果子从树上冒出，
-            # 停住之后这个数就不再增长——用它确认「I 到底停没停住」
-            tree_now = sum(1 for (_x, _y, _k) in cur if _y < img.shape[0] * 0.40)
-
-
-
-
 
             # ③ 结算
             if now - last_probe > VIS["claim_probe_interval"]:
                 last_probe = now
                 if _find_success(context, img):
                     _log("看到挑战成功，这一局结束")
-                    _release_all(hwnd)
                     return True
                 if CLAIM_REWARD:
                     box = _find_claim(context, img)
-                    if box and self._claim(ctrl, box):
-                        _release_all(hwnd)
+                    if box and self._claim(context, keys, box):
                         return True
 
             # ④ 走位
-            px = _player_x(img)
+            if px is None:
+                px = _player_x(img)
             if px is None:
                 px = last_player
             else:
@@ -2631,13 +2545,13 @@ class FuguoRun(CustomAction):
             else:
                 reach = VIS["reach_tolerance"] * (img.shape[1] / 1920.0)
 
-            direction = self._steer(hwnd, img, targets, holding, target_x, reach)
+            direction = self._steer(keys, img, targets, holding, target_x, reach)
             if paused and direction == 0:
                 # 停摇期间不再有新果子，但已经掉下来的还得接：
                 # 先按果子走，走到没果子可接了再往中间靠，而不是直接发呆
                 mid = img.shape[1] // 2
                 if target_x is not None and abs(target_x - mid) > VIS["park_tol"]:
-                    self._apply_direction(hwnd, holding, 1 if mid > target_x else -1)
+                    self._apply_direction(keys, holding, 1 if mid > target_x else -1)
 
             # ⑤ 技能：一帧最多放一个。_tap 要阻塞 hold 毫秒，
             # 连放三个就是 90ms 不动；而且有果子快落地时一律不放，接果子优先
@@ -2645,15 +2559,15 @@ class FuguoRun(CustomAction):
             urgent = any(y > img.shape[0] * 0.72 for (_x, y, _k) in targets)
             if not urgent:
                 if (len(targets) >= VIS["many_fruit"] or shrink) and now - last_u > VIS["u_cooldown"]:
-                    _tap(hwnd, _SKILL_KEYS["U"])
+                    keys.tap(_SKILL_KEYS["U"])
                     last_u = now
                     _log("放技能 U")
                 elif not paused and direction != 0 and now - last_y > VIS["repeat_cooldown"]:
-                    _tap(hwnd, _SKILL_KEYS["Y"])
+                    keys.tap(_SKILL_KEYS["Y"])
                     last_y = now
                     _log("放技能 Y")
                 elif not paused and now - last_o > VIS["repeat_cooldown"]:
-                    _tap(hwnd, _SKILL_KEYS["O"])
+                    keys.tap(_SKILL_KEYS["O"])
                     last_o = now
                     _log("放技能 O")
 
@@ -2662,8 +2576,9 @@ class FuguoRun(CustomAction):
                 last_report = now
                 _log(
                     "t=%.0fs 八戒x=%s 袋子x=%s 袋宽=%s 可接半径=%.0f 果子=%d 方向=%d 停摇=%s"
-                    % (now - started, len(cur), target_x, bag_w, reach, len(targets), direction, paused)
+                    % (now - started, px, target_x, bag_w, reach, len(targets), direction, paused)
                 )
-                _dump_debug_frame(img, px, target_x, reach, targets, now - started)
+                if _DEBUG_FRAMES:
+                    _dump_debug_frame(img, px, target_x, reach, targets, now - started)
 
             time.sleep(VIS["frame_sleep"])

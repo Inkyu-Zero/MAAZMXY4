@@ -31,7 +31,9 @@ class JinchanSceneNativeTests(unittest.TestCase):
         cases=[(FIXTURES/'left.png',True),(FIXTURES/'right.png',True),
                (ROOT/'tests/fixtures/navigation/map-a.png',False),
                (ROOT/'tests/fixtures/navigation/challenge-failed.png',False)]
-        failures=[]
+        from test_shared_stage_entry import with_stage_controls
+        failures = []
+        checked = []
         class Pixels(CustomController):
             def connect(self):return True
             def request_uuid(self):return 'jinchan-background-readonly'
@@ -40,11 +42,23 @@ class JinchanSceneNativeTests(unittest.TestCase):
             click=swipe=touch_down=touch_up=touch_move=key_down=key_up=input_text=start_app=stop_app=forbidden
         class Inspect(CustomAction):
             def run(self,context,argv):
-                for file,expected in cases:
-                    result=context.run_recognition('贪妄（金蟾宝宫）-识别场景1',read_png_bgr(file))
-                    if bool(result and result.hit)!=expected:failures.append(file.name)
+                for file, scene in cases:
+                    pixels = read_png_bgr(file)
+                    # The privacy masks intentionally remove the entire HUD.
+                    # Palace decoration alone never proves that combat started.
+                    entry = '贪妄（金蟾宝宫）-识别场景1'
+                    raw = context.run_recognition(entry, pixels)
+                    if raw is None or raw.hit:
+                        failures.append((file.name, 'without controls'))
+                    if scene:
+                        result = context.run_recognition(entry, with_stage_controls(pixels))
+                        if not result or not result.hit:
+                            failures.append((file.name, 'with controls'))
+                    checked.append(file.name)
                 return True
-        Tasker.set_log_dir(ROOT/'.runtime-cache/native-jinchan')
+        log = Path(os.environ.get('MAAZMXY4_TEST_LOG_DIR', ROOT/'.runtime-cache'))/'native-jinchan'
+        log.mkdir(parents=True, exist_ok=True)
+        Tasker.set_log_dir(log)
         controller,resource,tasker=Pixels(),Resource(),Tasker()
         self.assertTrue(controller.post_connection().wait().succeeded)
         controller.set_screenshot_use_raw_size(True)
@@ -55,4 +69,5 @@ class JinchanSceneNativeTests(unittest.TestCase):
         resource.override_pipeline({'__GoldScene':dict(action=dict(type='Custom',param=dict(custom_action='__gold_scene')))})
         self.assertTrue(tasker.bind(resource,controller))
         self.assertTrue(tasker.post_task('__GoldScene').wait().succeeded)
+        self.assertEqual(checked, [path.name for path, _ in cases])
         self.assertFalse(failures)

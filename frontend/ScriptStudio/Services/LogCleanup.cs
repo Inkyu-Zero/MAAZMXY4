@@ -10,12 +10,13 @@ using Microsoft.Win32.SafeHandles;
 namespace MFAAvalonia.Services;
 
 /// <summary>Explicit cleanup of closed .log files, without touching runtime state or user data.</summary>
-public sealed class LogCleanup
+public sealed partial class LogCleanup
 {
     private static readonly HashSet<string> ProtectedDirectories = new(StringComparer.OrdinalIgnoreCase)
         { "config", "recordings", "drafts", "backup", "backups", "exact_cache", "asset-references", ".git" };
     private readonly string _root;
     private readonly string[] _logRoots;
+    private readonly string[] _stateRoots;
     private readonly object _operation = new();
     public static bool IsSupported => OperatingSystem.IsWindows();
 
@@ -23,6 +24,7 @@ public sealed class LogCleanup
     {
         _root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(dataRoot));
         _logRoots = [Path.Combine(_root, "debug"), Path.Combine(_root, "logs")];
+        _stateRoots = [Path.Combine(_logRoots[0], "task-runs"), Path.Combine(_logRoots[0], "game-management")];
     }
 
     internal sealed record Entry(string Path, FileIdentity Identity);
@@ -61,7 +63,7 @@ public sealed class LogCleanup
                         if ((attributes & FileAttributes.ReparsePoint) != 0) { unavailable++; continue; }
                         if ((attributes & FileAttributes.Directory) != 0)
                         {
-                            if (!ProtectedDirectories.Contains(Path.GetFileName(path))) pending.Push(path);
+                            if (IsLogDirectory(path)) pending.Push(path);
                         }
                         else if (IsLogPath(path))
                         {
@@ -107,22 +109,26 @@ public sealed class LogCleanup
     {
         var full = Path.GetFullPath(path);
         if (!string.Equals(Path.GetExtension(full), ".log", StringComparison.OrdinalIgnoreCase)) return null;
-        foreach (var root in _logRoots)
-            if (full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-            {
-                var parts = Path.GetRelativePath(root, full).Split(Path.DirectorySeparatorChar);
-                for (var i = 0; i < parts.Length - 1; i++) if (ProtectedDirectories.Contains(parts[i])) return null;
-                return full;
-            }
-        return null;
+        return IsLogDirectory(Path.GetDirectoryName(full)!) ? full : null;
     }
+
+    private static bool Within(string path, string root) =>
+        path.Equals(root, StringComparison.OrdinalIgnoreCase)
+        || (path.Length > root.Length && path[root.Length] == Path.DirectorySeparatorChar
+            && path.StartsWith(root, StringComparison.OrdinalIgnoreCase));
 
     internal bool IsLogDirectory(string path)
     {
         var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        foreach (var state in _stateRoots)
+            if (Within(full, state)) return false;
         foreach (var root in _logRoots)
-            if (string.Equals(full, root, StringComparison.OrdinalIgnoreCase)
-                || full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return true;
+        {
+            if (!Within(full, root)) continue;
+            foreach (var part in Path.GetRelativePath(root, full).Split(Path.DirectorySeparatorChar))
+                if (ProtectedDirectories.Contains(part)) return false;
+            return true;
+        }
         return false;
     }
 
@@ -144,6 +150,11 @@ public sealed class LogCleanup
         // are read and neither an active writer nor a replacement is truncated.
         using var handle = Open(entry.Path, delete: true);
         if (Identify(handle, entry.Path) != entry.Identity || token.IsCancellationRequested) return false;
+        return DeleteByHandle(handle);
+    }
+
+    private static bool DeleteByHandle(SafeFileHandle handle)
+    {
         var disposition = new Disposition { DeleteFile = 1 };
         if (!SetFileInformationByHandle(handle, 4, ref disposition, 1)) throw FileError("日志仍在使用或没有删除权限");
         return true;
@@ -161,11 +172,11 @@ public sealed class LogCleanup
     private static IOException FileError(string message)
     { var error = Marshal.GetLastWin32Error(); return new(message + "（" + error + "）", new Win32Exception(error)); }
 
-    private static SafeFileHandle Open(string path, bool delete)
+    private static SafeFileHandle Open(string path, bool delete, bool read = false)
     {
         // FILE_READ_ATTRIBUTES (+ DELETE), shared metadata / exclusive cleanup,
         // OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT. Never follow a file link.
-        var handle = CreateFileW(path, 0x80u | (delete ? 0x10000u : 0), delete ? 0u : 7u,
+        var handle = CreateFileW(path, 0x80u | (delete ? 0x10000u : 0) | (read ? 0x80000000u : 0), delete ? 0u : 7u,
             IntPtr.Zero, 3, 0x00200000, IntPtr.Zero);
         if (!handle.IsInvalid) return handle;
         var error = FileError("无法打开日志"); handle.Dispose(); throw error;

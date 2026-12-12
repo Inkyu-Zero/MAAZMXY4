@@ -15,6 +15,9 @@ public sealed class LiveViewFrameGate
     public bool CanClear(long generation, long displayedGeneration, bool disposed) =>
         !disposed && IsCurrent(generation) && displayedGeneration != generation;
 
+    public static bool CanReusePreview(bool inFlight, long generation, long displayedGeneration, bool waitingForImage) =>
+        inFlight && generation == displayedGeneration && !waitingForImage;
+
     public static bool ShouldPoll(bool expanded, bool monitorOverride, bool connecting) =>
         (expanded || monitorOverride) && !connecting;
 }

@@ -19,8 +19,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'agent'))
 from legacy_script_bindings import plan_legacy_bindings
 from script_library import _bindings_state, publish_new_file
 from task_catalog import _configuration, custom_parameters, node_links
+from task_instance_migration import migrate_instance, previous_tasks, shared_schemas
 
-SEPARATOR = '<|||>'
 MAX_JSON_BYTES = 16 * 1024 * 1024
 
 
@@ -70,6 +70,8 @@ def _safe(root, relative):
 
 def _read(path, inputs):
     raw = path.read_bytes() if path.exists() else None
+    if path in inputs and inputs[path] != raw:
+        raise SyncConflict('规划期间文件发生变化，未覆盖：' + str(path))
     inputs[path] = raw
     return raw
 
@@ -146,80 +148,6 @@ def _default_options(task, options):
     return result
 
 
-def _old_count(item, default):
-    value = item.get('repeat_count')
-    if value is None:
-        value = next((option.get('data', {}).get('刷取次数') for option in item.get('option', [])
-                      if isinstance(option, dict) and option.get('name') == '刷取次数'), None)
-    if type(value) is bool:
-        return default
-    try:
-        parsed = int(str(value).strip())
-        return parsed if 1 <= parsed <= 2147483647 else default
-    except (ValueError, TypeError):
-        return default
-
-
-def _merge_instance(before, task, defaults, old_options, new_options):
-    after = deepcopy(before)
-    name, entry = task['name'], task['entry']
-    items, history = after.get('TaskItems', []), after.get('CurrentTasks', [])
-    if not isinstance(items, list) or not isinstance(history, list):
-        raise ValueError('实例任务列表格式无效。')
-    matches = [item for item in items if isinstance(item, dict) and item.get('name') == name]
-    if matches:
-        preferred = next((item for item in matches if item.get('entry') == entry), matches[0])
-        updated = deepcopy(preferred)
-        for key, value in task.items():
-            if key not in {'option', 'repeat_count', 'default_check', 'label'}:
-                updated[key] = deepcopy(value)
-        updated['repeat_count'] = _old_count(preferred, task.get('repeat_count', 1))
-        updated['default_check'] = preferred.get('default_check', task.get('default_check', False))
-        choices = preferred.get('option', [])
-        if not isinstance(choices, list): raise ValueError('原生任务选项格式无效。')
-        def migrate(choice):
-            previous = old_options.get(choice.get('name'), {})
-            target = choice.get('name') if choice.get('name') in new_options else None
-            if target is None and previous.get('label'):
-                candidates = [key for key, value in new_options.items()
-                              if value.get('label') == previous['label'] and value.get('type', 'select') == previous.get('type', 'select')]
-                if len(candidates) == 1: target = candidates[0]
-            if target is None: return None
-            result = deepcopy(choice)
-            result['name'] = target
-            if isinstance(result.get('data'), dict):
-                prior_inputs = {value['name']: value for value in previous.get('inputs', [])}
-                inputs = new_options[target].get('inputs', [])
-                data = {}
-                for key, value in result['data'].items():
-                    destinations = [field['name'] for field in inputs if field['name'] == key or
-                                    prior_inputs.get(key, {}).get('label') and field.get('label') == prior_inputs[key]['label']]
-                    if len(destinations) == 1: data[destinations[0]] = value
-                result['data'] = data
-            for field in ('children', 'option', 'sub_options'):
-                if isinstance(result.get(field), list): result[field] = [v for item in result[field] if (v := migrate(item)) is not None]
-            return result
-        migrated = [value for choice in choices if isinstance(choice, dict) and (value := migrate(choice)) is not None]
-        known = {value['name'] for value in migrated}
-        updated['option'] = migrated + [deepcopy(value) for value in defaults if value['name'] not in known]
-        replaced, inserted = [], False
-        for item in items:
-            if isinstance(item, dict) and item.get('name') == name:
-                if not inserted: replaced.append(updated); inserted = True
-            else: replaced.append(item)
-        after['TaskItems'] = replaced
-    def matching(value): return isinstance(value, str) and value.partition(SEPARATOR)[0] == name and SEPARATOR in value
-    if matches or any(matching(value) for value in history):
-        updated, inserted = [], False
-        for value in history:
-            if matching(value):
-                if not inserted: updated.append(name + SEPARATOR + entry); inserted = True
-            else: updated.append(value)
-        if not inserted: updated.append(name + SEPARATOR + entry)
-        after['CurrentTasks'] = updated
-    return after
-
-
 def _strings(value):
     if isinstance(value, str): yield value
     elif isinstance(value, dict):
@@ -236,9 +164,61 @@ def _options_for(tasks, options):
         name = pending.pop()
         if name in result: continue
         if name not in options: raise ValueError('任务选项缺失：' + name)
-        result[name] = deepcopy(options[name])
+        result[name] = options[name]  # Schemas are read-only across tasks and instances.
         pending += [value for value in _strings(options[name]) if value in options and value not in result]
     return result
+
+
+def read_pipeline_files(source_root, source_prefix, source_inputs):
+    """Load the same checked node index for task migration and release validation."""
+    pipeline_files, node_files = {}, {}
+    base = _safe(source_root, source_prefix + 'resource/base/pipeline')
+    for path in sorted(base.rglob('*.json')):
+        raw = _read(_safe(source_root, path.relative_to(source_root).as_posix()), source_inputs)
+        value = _json(raw)
+        if not isinstance(value, dict): raise ValueError('Pipeline必须是对象。')
+        pipeline_files[path] = (raw, value)
+        for node in value:
+            if node in node_files:
+                raise ValueError('Pipeline重复声明了节点：' + node)
+            node_files[node] = path
+    new_nodes = {name: value for _raw, pipeline in pipeline_files.values() for name, value in pipeline.items()}
+    return pipeline_files, node_files, new_nodes
+
+
+def validate_task_entries(tasks, node_files):
+    for task in tasks:
+        if task.get("entry") not in node_files:
+            raise ValueError("Pipeline缺少任务入口：" + str(task.get("entry")))
+
+
+def checked_links(nodes, definition):
+    if not isinstance(definition, dict):
+        raise ValueError("Pipeline节点格式无效。")
+    links = list(node_links(nodes, definition))
+    for link in links:
+        if link not in nodes:
+            raise ValueError("Pipeline包含缺失的后续节点：" + link)
+    return links
+
+
+def checked_templates(root, prefix, pipeline):
+    templates = {}
+    for template in sorted(set(_templates(pipeline))):
+        path = _safe(root, prefix + "resource/base/image/" + template)
+        if not path.is_file():
+            raise ValueError("Pipeline源模板不存在：" + template)
+        templates[template] = path
+    return templates
+
+
+def validate_task_resources(root, tasks):
+    """Validate every packaged entry, including non-recorded daily tasks."""
+    _, owners, nodes = read_pipeline_files(root, "", {})
+    validate_task_entries(tasks, owners)
+    for definition in nodes.values():
+        checked_links(nodes, definition)
+    checked_templates(root, "", nodes)
 
 
 def prepare_task_assets(source_root, target_root, task_names=None, update_version=False):
@@ -271,20 +251,9 @@ def prepare_task_assets(source_root, target_root, task_names=None, update_versio
         canonical = {(task['name'], task['entry']) for task in source_interface['task']}
         retired_tasks = {(item['name'], item['entry']) for item in migrations.get('retired_tasks', [])} - canonical
         retired_options = set(migrations.get('retired_options', [])) - set(source_interface['option'])
-    pipeline_files, node_files = {}, {}
-    base = _safe(source_root, source_prefix + 'resource/base/pipeline')
-    for path in sorted(base.rglob('*.json')):
-        raw = _read(_safe(source_root, path.relative_to(source_root).as_posix()), source_inputs)
-        value = _json(raw)
-        if not isinstance(value, dict): raise ValueError('Pipeline必须是对象。')
-        pipeline_files[path] = (raw, value)
-        for node in value:
-            if node in node_files:
-                raise ValueError('Pipeline重复声明了节点：' + node)
-            node_files[node] = path
-    new_nodes = {name: value for _raw, pipeline in pipeline_files.values() for name, value in pipeline.items()}
+    pipeline_files, node_files, new_nodes = read_pipeline_files(source_root, source_prefix, source_inputs)
+    validate_task_entries(tasks, node_files)
     pending = [task['entry'] for task in tasks]
-    if any(entry not in node_files for entry in pending): raise ValueError('Pipeline缺少任务入口。')
     pending += [text for text in _strings([tasks, options]) if text in node_files]
     selected_files, navigation_metadata = set(), {}
     while pending:
@@ -314,10 +283,7 @@ def prepare_task_assets(source_root, target_root, task_names=None, update_versio
                 relative = metadata.relative_to(source_root).as_posix()
                 navigation_metadata[relative] = _read(_safe(source_root, relative), source_inputs)
         for definition in value.values():
-            if not isinstance(definition, dict): raise ValueError('Pipeline节点格式无效。')
-            for link in node_links(new_nodes, definition):
-                if link not in node_files: raise ValueError('Pipeline包含缺失的后续节点：' + link)
-                pending.append(link)
+            pending.extend(checked_links(new_nodes, definition))
         pending += [text for text in _strings(value) if text in node_files]
 
     def plan_bytes(relative, raw):
@@ -329,6 +295,22 @@ def prepare_task_assets(source_root, target_root, task_names=None, update_versio
     def plan_json(relative, before, after):
         if not _same_json(before, after):
             plan_bytes(relative, _encode(after))
+
+    if '生存大冒险答题策略' in options:
+        from adventure_policy import verify_model
+        model_path = 'agent/data/adventure_baseline.npz'
+        model = _read(_safe(source_root, model_path), source_inputs)
+        if not model:
+            raise ValueError('缺少生存大冒险强化学习模型，请使用同版完整客户端。')
+        for filename in ('adventure.json', 'adventure_ui.json'):
+            relative = 'agent/data/' + filename
+            raw = _read(_safe(source_root, relative), source_inputs)
+            if not raw or not isinstance(document := _json(raw), dict):
+                raise ValueError('缺少生存大冒险题库或界面数据：' + filename)
+            if filename == 'adventure.json':
+                verify_model(model, document)
+            plan_bytes(relative, raw)
+        plan_bytes(model_path, model)
 
     defaults = _read(_safe(source_root, source_prefix + 'resource/base/default_pipeline.json'), source_inputs)
     if defaults is not None:
@@ -351,14 +333,17 @@ def prepare_task_assets(source_root, target_root, task_names=None, update_versio
             raise ValueError('源客户端缺少有效版本号，未修改目标配置。')
         after['version'] = version
     by_name = {task['name']: task for task in tasks}
+    previous = previous_tasks(before['task'], by_name, retired_tasks)
     after_tasks, installed = [], set()
     for item in after['task']:
-        if (item.get('name'), item.get('entry')) in retired_tasks:
+        name, entry = item.get('name'), item.get('entry')
+        if (name, entry) in retired_tasks:
             continue
-        name = item.get('name')
-        if name in by_name:
-            if name not in installed: after_tasks.append(deepcopy(by_name[name])); installed.add(name)
-        else: after_tasks.append(item)
+        if name not in previous or previous[name]['entry'] != entry:
+            after_tasks.append(item)
+        elif name not in installed:
+            after_tasks.append(deepcopy(by_name[name]))
+            installed.add(name)
     after_tasks += [deepcopy(task) for task in tasks if task['name'] not in installed]
     after['task'] = after_tasks
     after['option'].update(options)
@@ -405,37 +390,39 @@ def prepare_task_assets(source_root, target_root, task_names=None, update_versio
     for path in sorted(selected_files):
         raw, pipeline = pipeline_files[path]
         plan_bytes(path.relative_to(source_root/source_prefix).as_posix(), raw)
-        for template in set(_templates(pipeline)):
-            source_template = _safe(source_root, source_prefix + 'resource/base/image/' + template)
-            if not source_template.is_file(): raise ValueError('Pipeline源模板不存在：' + template)
+        for template, source_template in checked_templates(source_root, source_prefix, pipeline).items():
             plan_bytes('resource/base/image/' + template, _read(source_template, source_inputs))
     instances = _safe(target_root, 'config/instances')
     updated_instances, prior_instances = [], []
     if instances.exists():
+        shared = shared_schemas(before['task'], before['option'], options)
+        schemas, by_options = {}, {}
+        for task in tasks:
+            keys = tuple(task.get('option', []))
+            if keys not in by_options:
+                task_options = _options_for([task], options)
+                by_options[keys] = (task_options, _default_options(task, task_options))
+            schemas[task['name']] = by_options[keys]
         for path in sorted(instances.glob('*.json')):
             relative = path.relative_to(target_root).as_posix()
             _safe(target_root, relative)
             original = _json(_read(path, target_inputs))
             if not isinstance(original, dict):
                 raise ValueError('实例配置必须是JSON对象。')
-            prior_instances.append((relative, original))
-            updated = deepcopy(original)
-            updated['TaskItems'] = [item for item in updated.get('TaskItems', [])
-                                    if not isinstance(item, dict) or (item.get('name'), item.get('entry')) not in retired_tasks]
-            retired_history = {name + SEPARATOR + entry for name, entry in retired_tasks}
-            updated['CurrentTasks'] = [item for item in updated.get('CurrentTasks', []) if item not in retired_history]
-            for task in tasks:
-                task_options = _options_for([task], options)
-                updated = _merge_instance(updated, task, _default_options(task, task_options), before['option'], task_options)
+            updated, binding_rows = migrate_instance(
+                original, previous=previous, tasks=by_name, old_options=before['option'], schemas=schemas,
+                retired=retired_tasks, retired_options=retired_options, shared=shared)
+            prior_instances.append((relative, dict(TaskItems=binding_rows)))
             if not _same_json(original, updated):
                 updated_instances.append(relative)
-                plan_json(relative, original, updated)
+                plan_bytes(relative, _encode(updated))
     bindings_path = _safe(target_root, 'recordings/.bindings.json')
     _read(bindings_path, target_inputs)
     old_bindings, _ = _bindings_state(target_root/'recordings')
     _old_interface, old_nodes = _configuration(target_root)
-    bindings, migrated_bindings = plan_legacy_bindings(target_root, before, tasks, new_nodes,
-                                                     prior_instances, old_bindings, old_nodes)
+    binding_interface = dict(before, task=list(previous.values()))
+    bindings, migrated_bindings = plan_legacy_bindings(target_root, binding_interface, tasks, new_nodes,
+                                                      prior_instances, old_bindings, old_nodes)
     if bindings != old_bindings:
         plan_bytes('recordings/.bindings.json', _encode(dict(version=2, tasks=bindings)))
     report = dict(dry_run=True, applied=False, backup=None, updated_instances=updated_instances,

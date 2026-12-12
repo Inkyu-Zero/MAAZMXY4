@@ -94,8 +94,47 @@ def _new_state(parameters):
                 path=path, recording=None, phase=parameters.get('phase'), started_at=time.time())
 
 
+_PROGRESS_STAGES = frozenset(("answer", "confirmed", "enter", "failure", "loading", "mind",
+                              "playback", "retry", "return"))
+_PROGRESS_CAUSES = frozenset("""
+    activity_error activity_timeout adventure_policy_unavailable adventure_stalled battle_failed
+    battle_retry_exhausted battle_return_failed blocked_dialog capture_unavailable
+    configuration_or_recording_error input_guard_failed login_requires_attention mind_bag_close_failed
+    mind_method_unconfirmed navigation_ambiguous navigation_bag_entry_missing navigation_blocked navigation_budget navigation_timeout
+    navigation_transition_failed navigation_unknown navigation_unreachable navigation_unrecognized_dialog
+    playback_failed recording_changed stage_paused stage_settings_open sweep_count_unknown sweep_limit
+    sweep_target_missing task_failed timeout budget transition_failed unbound_script unknown unreachable
+    unrecognized_dialog unrecognized_screen victory_not_observed white_screen window_layout
+    window_lost window_connection_lost
+""".split())
+
+
+def emit_progress(job, stage, *, reason='', retries=0, slot=0, run=''):
+    """Small, optional stdout notification for the owning queue row. Never send user text."""
+    if type(job) is not int or not 0 < job < 2**63 or not isinstance(stage, str) or stage not in _PROGRESS_STAGES:
+        return
+    if not isinstance(reason, str) or reason not in _PROGRESS_CAUSES:
+        reason = ''
+    retries = retries if type(retries) is int and 0 <= retries < 2**31 else 0
+    slot = slot if type(slot) is int and slot in (1, 2) else 0
+    try:
+        run = str(UUID(run)) if isinstance(run, str) and run else ''
+    except ValueError:
+        run = ''
+    try:
+        print('[task_progress] ' + json.dumps(dict(job=job, stage=stage, retries=retries,
+              reason=reason, slot=slot, run=run), separators=(',', ':')), flush=True)
+    except (OSError, TypeError, ValueError):
+        pass  # A closed log channel cannot decide a task outcome.
+
+
+def report_stage(state, stage, reason=''):
+    emit_progress(state.get('_job'), stage, reason=reason, retries=state.get('failure_retries', 0),
+                  slot=state.get('parameters', {}).get('mind_method_slot', 1), run=state.get('_round_id', ''))
+
+
 def write_status(state, status, reason='', **extra):
-    payload = {key: value for key, value in state.items() if key not in ('path', 'recording', 'reference')}
+    payload = {key: value for key, value in state.items() if key not in ('path', 'recording', 'reference', '_job', '_round_id')}
     payload.update(status=status, reason=reason, updated_at=time.time(), **extra)
     path = state['path']
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -111,6 +150,12 @@ def write_status(state, status, reason='', **extra):
         if os.path.exists(temporary):
             os.unlink(temporary)
     state.update(status=status, reason=reason)
+    if status == 'success':
+        report_stage(state, 'confirmed')
+    elif status in ('fatal', 'failed', 'recoverable'):
+        report_stage(state, 'failure', extra.get('navigation_failure') or extra.get('failure_cause') or reason)
+    elif reason in ('battle_retry', 'battle_return_retrying', 'battle_failed_returning'):
+        report_stage(state, 'retry' if reason == 'battle_retry' else 'return')
     print('[script_task] %s: %s' % (status, reason or '已确认'), flush=True)
 
 
@@ -122,12 +167,18 @@ def _stop_status(state, status, reason, **extra):
         print('[script_task] 无法保存失败状态：' + str(error), flush=True)
 
 
-def inspect_recording(reference):
-    path = resolve_recording_reference(RECORDINGS, reference)
+def inspect_recording(reference, *, pinned=None):
+    # 任务内只复用已严格校验的解析结果。每次仍解析绑定、限制文件大小、读取全部字节。
+    path = resolve_recording_reference(RECORDINGS, reference, mode='pipeline')
     with path.open('rb') as stream:
         raw = stream.read(MAX_FILE_BYTES + 1)
     if len(raw) > MAX_FILE_BYTES:
         raise ValueError('绑定脚本超过16MiB。')
+    digest = hashlib.sha256(raw).hexdigest()
+    if pinned is not None:
+        if str(path) != pinned['path'] or digest != pinned['sha256']:
+            raise RecordingChanged('本轮录制已变化，未继续操作。')
+        return pinned
     data = json.loads(raw.decode('utf-8-sig'), parse_constant=lambda _: (_ for _ in ()).throw(ValueError('脚本含非有限数值。')))
     document = RecordingDocument.from_dict(data)
     document.to_dict(strict=True)
@@ -139,7 +190,7 @@ def inspect_recording(reference):
         raise ValueError('任务脚本必须使用新工程的720基准坐标。')
     if any(action.get('op') == 'scroll' and ('x' in action or 'y' in action) for action in data['actions']):
         raise ValueError('带坐标滚轮尚不支持当前控制器回放。')
-    return dict(path=str(path), sha256=hashlib.sha256(raw).hexdigest(), base=list(document.base),
+    return dict(path=str(path), sha256=digest, base=list(document.base),
                 name=data.get('name', path.stem), duration_ms=document.duration_ms)
 
 
@@ -215,7 +266,18 @@ def begin_round(context, parameters, state, *, frame=None):
             reference = prepared['file']
     else:
         prepared = {}
-    recording = inspect_recording(reference)
+    # 托管任务在覆盖中还会携带准备时的绝对路径。保持原任务 ID，避免绑定变化被路径遮蔽。
+    binding_id = parameters.get('expected_binding_id') or prepared.get('expected_binding_id')
+    if binding_id:
+        reference = '@task:' + binding_id
+    try:
+        recording = inspect_recording(reference)
+    except (OSError, ValueError) as error:
+        if binding_id:
+            raise RecordingChanged('任务绑定或录制在准备后已改变，未开始导航。') from error
+        raise
+    if binding_id and prepared.get('expected_sha256') and Path(prepared['file']).name != Path(recording['path']).name:
+        raise RecordingChanged('任务绑定在准备后已变更，未开始导航。')
     if prepared.get('expected_sha256') is not None and prepared['expected_sha256'] != recording['sha256']:
         raise RecordingChanged('本轮脚本在任务准备后已修改，未开始导航。')
     filename = Path(recording['path']).name
@@ -253,7 +315,7 @@ def begin_round(context, parameters, state, *, frame=None):
     # 下面的 roi 和录制脚本才不用跟着窗口大小变。
     from view_scale import ensure_view_scale
 
-    ensure_view_scale(context.tasker.controller)
+    ensure_view_scale(context.tasker.controller, frame=frame)
     frame = capture(context) if frame is None else frame
     height, width = frame.shape[:2]
     if min(height, width) != 720:
@@ -264,6 +326,8 @@ def begin_round(context, parameters, state, *, frame=None):
     playback = dict(file=recording['path'], expected_sha256=recording['sha256'],
                     strict_task=True, expected_short_side=720, expected_base=recording['base'], speed=1,
                     result_guard=None, box_speed_proof=None)
+    if binding_id:
+        playback['expected_binding_id'] = binding_id
     from box_speed import validate_speed
     speed=validate_speed(parameters.get('box_speed',1))
     if speed==2:
@@ -321,11 +385,9 @@ def _navigator(context, state, *, targets=None, frame=None):
 
 def check_recording(state):
     try:
-        current = inspect_recording(state['reference'])
+        inspect_recording(state['reference'], pinned=state['recording'])
     except (OSError, ValueError) as error:
         raise RecordingChanged('本轮录制已改变或不可用，已停止。') from error
-    if current['path'] != state['recording']['path'] or current['sha256'] != state['recording']['sha256']:
-        raise RecordingChanged('本轮重试期间录制已改变，未开始下一次回放。')
 
 
 def navigate_round(context, state, navigator=None):
@@ -421,9 +483,7 @@ def recover_failed_return(context, state):
         # Navigator increments steps before dispatch, so verify the pinned
         # recording initially and before every additional input attempt.
         if checked_step != navigator.steps:
-            current = inspect_recording(state['reference'])
-            if current['path'] != state['recording']['path'] or current['sha256'] != state['recording']['sha256']:
-                raise RecordingChanged('返回地图重试期间录制已改变，已停止。')
+            check_recording(state)
             checked_step = navigator.steps
     navigator.check = check
     write_status(state, 'running', 'battle_return_retrying',
@@ -504,6 +564,7 @@ def enter_stage(context, state, navigator):
     flow = state['parameters']['round_flow']
     target = state['parameters']['navigation']['target_node']
     scene = flow['scene_node']
+    report_stage(state, 'enter')
     for attempt in range(3):
         navigate_round(context, state, navigator)
         if not navigator.perform(target, center=True):
@@ -514,10 +575,13 @@ def enter_stage(context, state, navigator):
         window = flow.get('load_timeout_ms', 15000) / 1000
         end = navigator.clock() + window
         loading = False
+        loading_probe_at = 0.0
+        pending_frames = 0
         unknown_frames = 0
         resumed = False
         while True:
             navigator._check()
+            frame_started = navigator.clock()
             # Shared gameplay controls own the same-frame modal guard. There
             # is no background/name check for the selected stage after entry.
             ready = navigator.recognize(scene).hit
@@ -527,7 +591,7 @@ def enter_stage(context, state, navigator):
                 # Keep one quick retry, but reserve the final click until the
                 # loading window has elapsed. Three rapid clicks can all land
                 # while the game is still finishing its previous transition.
-                if attempt == 0 and navigator.recognize(target).hit:
+                if not loading and attempt == 0 and navigator.recognize(target).hit:
                     navigator.log('点击后仍在原入口，使用当前截图重试进关。')
                     break
                 if navigator._modal_state() or navigator.recognize('Result_FailedClear').hit:
@@ -548,23 +612,42 @@ def enter_stage(context, state, navigator):
                 return True
             if navigator.recognize('Nav_BlockedDialog').hit:
                 raise NavigationError('进关被登录或其他提示阻断。', reason='blocked')
-            if navigator.clock() >= end:
-                # Recognition itself may cross the deadline. Decide whether
-                # to retry here, after all blockers, before declaring failure.
-                if navigator.recognize('Nav_StageLoading').hit:
+            pending_frames += 1
+            # Keep the first two frames fast. While waiting, still check controls,
+            # pause and blockers every frame. Only repeat the loading OCR when
+            # due, and always refresh it before deciding the wait expired.
+            now = navigator.clock()
+            probe = now >= loading_probe_at if loading else pending_frames % 5 == 3
+            if now >= end or probe:
+                visible = navigator.recognize('Nav_StageLoading').hit
+                if visible:
                     if not loading:
+                        report_stage(state, 'loading')
                         navigator.log('进关读条仍在加载，等待进入战斗，可手动停止。')
-                    loading = True
                     unknown_frames = 0
                     end = navigator.clock() + window
-                elif attempt < 2 and navigator.recognize(target).hit:
+                    loading_probe_at = navigator.clock() + 2.0
+                loading = visible
+            if loading:
+                # Short loading flashes often clear on the next frame. Limit the
+                # start-to-start interval instead of adding a full delay to slow captures.
+                spent = (navigator.clock() - frame_started) * 1000
+                if pending_frames <= 20:
+                    # 200, 400, 600, then 800 ms for a sustained loading screen.
+                    interval = min(800, 200 * max(1, pending_frames - 2))
+                    delay = max(200, interval - spent)
+                else:
+                    delay = max(800, 1000 - spent)
+                navigator.refresh_after_wait(delay)
+                continue
+            if navigator.clock() >= end:
+                if attempt < 2 and navigator.recognize(target).hit:
                     navigator.log('进关等待超时，入口仍在，使用当前截图完成剩余进关重试。')
                     break
-                else:
-                    unknown_frames += 1
-                    if unknown_frames >= 3:
-                        raise NavigationError('进关后未识别到通用战斗界面或加载读条。', reason='transition_failed')
-            navigator.refresh_after_wait(1000 if loading else 200)
+                unknown_frames += 1
+                if unknown_frames >= 3:
+                    raise NavigationError('进关后未识别到通用战斗界面或加载读条。', reason='transition_failed')
+            navigator.refresh_after_wait(200)
 
 
 def finish_round(context, state, navigator):
@@ -672,10 +755,10 @@ def switch_mind_method(state, navigator):
     closed = visit.recognize(close).hit and visit.perform(close)
     if confirmed and closed:
         return True
-    message = ('未能关闭背包，请检查当前画面。' if confirmed else
+    message = (label + '已选中，背包未能关闭。' if confirmed else
                '未确认选中' + label + '，请检查该角色是否已解锁目标心法。')
     visit.log(message)
-    write_status(state, 'fatal', 'mind_method_unconfirmed', message=message)
+    write_status(state, 'fatal', 'mind_bag_close_failed' if confirmed else 'mind_method_unconfirmed', message=message)
     return False
 
 
@@ -709,6 +792,7 @@ def run_compact_round(context, parameters, state, node_name):
         navigator.attempts.clear()
         navigator.steps = 0
         if first_entry or mode == 'before_entry':
+            report_stage(state, 'mind')
             if not switch_mind_method(state, navigator):
                 return False
             if first_entry:
@@ -723,6 +807,7 @@ def run_compact_round(context, parameters, state, node_name):
             navigator.deadline = None  # recording length is not navigation time
             navigator.invalidate()
             from battle_player import BattlePlay
+            report_stage(state, 'playback')
             played = BattlePlay().run_managed(context, SimpleNamespace(node_name=play,
                 custom_action_param=custom_parameters(context.get_node_data(play))))
             if not played:
@@ -744,6 +829,7 @@ def run_compact_round(context, parameters, state, node_name):
             state['victory_observed'] = 'Result_Succeeded' in branch
         elif state['status'] != 'running':
             return False
+        report_stage(state, 'return')
         if not finish_round(context, state, navigator):
             return False
         if state.get('battle_failed'):
@@ -756,10 +842,10 @@ def run_compact_round(context, parameters, state, node_name):
 
 def fail_round(context, state, reason, node_name=None):
     _check(context)
-    recording = state.get('recording')
-    if recording is not None:
-        current = inspect_recording(state['reference'])
-        if current['path'] != recording['path'] or current['sha256'] != recording['sha256']:
+    if state.get('recording') is not None:
+        try:
+            check_recording(state)
+        except RecordingChanged:
             write_status(state, 'fatal', 'recording_changed')
             return False
     if (node_name and state.get('battle_failed') and state.get('parameters', {}).get('navigation')
@@ -795,6 +881,10 @@ class ScriptTaskState(CustomAction):
             phase = parameters.get('phase')
             if phase == 'begin':
                 state = _new_state(parameters)
+                state['_job'] = key
+                # Native max_hit may repeat a round under a single checkpoint ID.
+                # Distinguish those completions while deduplicating the same callback.
+                state['_round_id'] = str(uuid4())
                 with _lock:
                     _rounds[key] = state
                 if parameters.get('round_flow'):

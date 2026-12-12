@@ -1,0 +1,6 @@
+{
+  "path": "MFAAvalonia/Helper/TaskOptionGenerator.cs",
+  "description": "Do not persist incomplete count or retry input while editing.",
+  "find": "        var validation = interfaceOption.ValidateInput(input.Name ?? string.Empty, text);",
+  "replace": "        if (MFAAvalonia.Services.TaskRunInputs.HoldInvalid(option, textBox, text))\n        {\n            textBox.BorderBrush = Brushes.Red;\n            return;\n        }\n        var validation = interfaceOption.ValidateInput(input.Name ?? string.Empty, text);"
+}

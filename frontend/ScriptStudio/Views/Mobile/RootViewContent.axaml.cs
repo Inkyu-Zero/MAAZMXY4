@@ -120,6 +120,15 @@ public partial class RootViewContent : UserControl
         _replayMenu.ShowAt(anchor);
     }
 
+    internal bool OpenTaskBinding(string name, string entry)
+    {
+        if (SideMenu is not { } menu || TourObscured()) return false;
+        var target = menu.Items.OfType<SukiSideMenuItem>().FirstOrDefault(item => item.PageContent is ScriptStudioView);
+        if (target?.PageContent is not ScriptStudioView studio || !studio.FocusBinding(name, entry)) return false;
+        menu.SelectedItem = target;
+        return true;
+    }
+
     private async Task<bool> NavigateForReplayAsync(string page, CancellationToken cancellation)
     {
         var tour = _tour;

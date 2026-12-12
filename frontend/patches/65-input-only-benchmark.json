@@ -1,6 +1,6 @@
 {
   "description": "input-only-benchmark",
   "path": "MFAAvalonia/Extensions/MaaFW/MaaProcessor.cs",
-  "find": "    public async Task MeasureScreencapPerformanceAsync(CancellationToken token)\n    {",
-  "replace": "    public async Task MeasureScreencapPerformanceAsync(CancellationToken token)\n    {\n        if (_inputOnlyPlayback) return;"
+  "find": "    public async Task MeasureScreencapPerformanceAsync(CancellationToken token)\n    {\n        await TaskManager.RunTaskAsync(async () =>\n        {\n            token.ThrowIfCancellationRequested();\n            await MeasureExecutionTimeAsync(async () =>\n            {\n                token.ThrowIfCancellationRequested();\n                MaaTasker?.Controller.Screencap().Wait();\n            });\n        }, token: token, name: \"截图测试\");\n    }",
+  "replace": "    public async Task MeasureScreencapPerformanceAsync(CancellationToken token)\n    {\n        if (_inputOnlyPlayback) return;\n        await TaskManager.RunTaskAsync(() => MFAAvalonia.Services.ScreencapBenchmark.Measure(this, token),\n            token: token, name: \"截图测试\");\n    }"
 }

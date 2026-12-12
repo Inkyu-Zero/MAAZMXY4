@@ -1,0 +1,35 @@
+{
+  "path": "MFAAvalonia/Views/Pages/TaskQueueView.axaml.cs",
+  "steps": [
+    {
+      "description": "Use the queue snapshot for options, including global and controller settings.",
+      "find": "    private void SaveConfiguration()\n    {\n        if (DataContext is not TaskQueueViewModel vm) return;\n\n        var instanceConfig = vm.Processor.InstanceConfiguration;\n\n        // 保存普通任务项配置\n        instanceConfig.SetValue(ConfigurationKeys.TaskItems,\n            vm.TaskItemViewModels.Where(m => !m.IsResourceOptionItem).Select(m => m.InterfaceItem));\n\n        // 保存资源选项配置\n        SaveResourceOptionConfiguration(vm);\n    }\n\n    /// <summary>\n    /// 保存资源选项配置到配置文件（全局/控制器/资源选项分别保存到各自的 key）\n    /// </summary>\n    private void SaveResourceOptionConfiguration(TaskQueueViewModel vm)\n    {\n        var allItems = vm.TaskItemViewModels\n            .Where(m => m.IsResourceOptionItem && m.ResourceItem?.SelectOptions != null)\n            .ToList();\n\n        // 保存全局选项到 GlobalOptionItems\n        var globalItem = allItems.FirstOrDefault(m => m.ResourceItem?.Name == \"__GlobalOption__\");\n        if (globalItem?.ResourceItem?.SelectOptions != null)\n        {\n            vm.Processor.InstanceConfiguration.SetValue(\n                ConfigurationKeys.GlobalOptionItems,\n                globalItem.ResourceItem.SelectOptions);\n        }\n\n        // 保存控制器选项到 ControllerOptionItems（Name 以 \"__ControllerOption__\" 开头）\n        const string controllerPrefix = \"__ControllerOption__\";\n        var controllerOptionItems = allItems\n            .Where(m => m.ResourceItem?.Name?.StartsWith(controllerPrefix) == true)\n            .ToDictionary(\n                m => m.ResourceItem!.Name![controllerPrefix.Length..],\n                m => m.ResourceItem!.SelectOptions!);\n        if (controllerOptionItems.Count > 0)\n        {\n            vm.Processor.InstanceConfiguration.SetValue(\n                ConfigurationKeys.ControllerOptionItems,\n                controllerOptionItems);\n        }\n\n        // 保存普通资源选项到 ResourceOptionItems（排除全局和控制器选项）\n        var resourceOptionItems = allItems\n            .Where(m => m.ResourceItem?.Name != \"__GlobalOption__\" &&\n                        m.ResourceItem?.Name?.StartsWith(controllerPrefix) != true)\n            .ToDictionary(\n                m => m.ResourceItem!.Name ?? string.Empty,\n                m => m.ResourceItem!.SelectOptions!);\n        vm.Processor.InstanceConfiguration.SetValue(ConfigurationKeys.ResourceOptionItems, resourceOptionItems);\n    }\n\n",
+      "replace": "    private void SaveConfiguration()\n    {\n        if (DataContext is TaskQueueViewModel vm) vm.SaveQueueChanges(includeOptions: true);\n    }\n\n"
+    },
+    {
+      "description": "Preserve deletion history and task order in the same snapshot.",
+      "find": "        var instanceConfig = vm.Processor.InstanceConfiguration;\n\n        // 保存 TaskItems 时过滤掉 resource option items（与 SaveConfiguration 保持一致）\n        instanceConfig.SetValue(ConfigurationKeys.TaskItems,\n            vm.TaskItemViewModels.Where(m => !m.IsResourceOptionItem).Select(m => m.InterfaceItem));\n\n        // 同步更新 CurrentTasks：确保被删除任务的 key 保留在 CurrentTasks 中，\n        // 这样 SynchronizeTaskItems 的 deletedTaskKeys 计算（currentTaskSet - existingKeys）\n        // 才能正确识别该任务是\"用户已见过但手动删除\"的，而非\"从未见过的新任务\"\n        var deletedKey = $\"{taskItemViewModel.InterfaceItem?.Name}{TaskLoader.NEW_SEPARATOR}{taskItemViewModel.InterfaceItem?.Entry}\";\n        var currentTasks = instanceConfig.GetValue(ConfigurationKeys.CurrentTasks, new List<string>()) ?? new List<string>();\n        if (!currentTasks.Contains(deletedKey))\n        {\n            currentTasks.Add(deletedKey);\n            instanceConfig.SetValue(ConfigurationKeys.CurrentTasks, currentTasks);\n        }\n\n        vm.ShowSettings = false;\n",
+      "replace": "        var deletedKey = $\"{taskItemViewModel.InterfaceItem?.Name}{TaskLoader.NEW_SEPARATOR}{taskItemViewModel.InterfaceItem?.Entry}\";\n        vm.ShowSettings = false;\n        if (!vm.SaveQueueDeletion(deletedKey)) return;\n"
+    },
+    {
+      "description": "Do not paste into a different instance after an asynchronous clipboard read.",
+      "find": "        var text = await clipboard.TryGetTextAsync();\n        if (string.IsNullOrWhiteSpace(text))",
+      "replace": "        if (DataContext is not TaskQueueViewModel owner) return;\n        var text = await clipboard.TryGetTextAsync();\n        if (!ReferenceEquals(DataContext, owner) || (selectedItem != null && !owner.TaskItemViewModels.Contains(selectedItem))\n            || string.IsNullOrWhiteSpace(text))"
+    },
+    {
+      "description": "Use the source collection belonging to the receiving queue.",
+      "find": "        var source = MaaProcessorManager.Instance.Current.TasksSource",
+      "replace": "        var source = owner.Processor.TasksSource"
+    },
+    {
+      "description": "Keep the pasted row for retry and announce only a successful save.",
+      "find": "        vm.Processor.InstanceConfiguration.SetValue(ConfigurationKeys.TaskItems,\n            vm.TaskItemViewModels.Where(m => !m.IsResourceOptionItem).Select(model => model.InterfaceItem).ToList());\n        listBox.SelectedItem = output;\n",
+      "replace": "        listBox.SelectedItem = output;\n        if (!vm.SaveQueueChanges()) return;\n"
+    },
+    {
+      "description": "Route remarks through the same error and retry path.",
+      "find": "                    vm.Processor.InstanceConfiguration.SetValue(ConfigurationKeys.TaskItems,\n                        vm.TaskItemViewModels.Where(m => !m.IsResourceOptionItem)\n                            .Select(model => model.InterfaceItem));\n",
+      "replace": "                    vm.SaveQueueChanges();\n"
+    }
+  ]
+}

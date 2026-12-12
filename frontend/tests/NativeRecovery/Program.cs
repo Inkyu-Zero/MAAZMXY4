@@ -17,6 +17,43 @@ Task<TaskAttempt> NoRecovery(int slot, int attempt, CancellationToken token) => 
 void Test(string name, Func<Task> run) => tests.Add((name, run));
 void Sync(string name, Action action) => Test(name, () => { action(); return Task.CompletedTask; });
 
+Sync("reusable timings exclude invalid jobs, hidden targets, reconnects, method and size changes", () =>
+{
+    var ctrl = new object();
+    long now = 0;
+    int calls = 0;
+    var cache = new ScreencapTiming();
+    var key = new ScreencapTiming.Target(42, 71, 940, 590, "FramePool");
+    bool Capture() { calls++; now += calls%2 == 1 ? 1600 : 40; return true; }
+    bool Cached(ScreencapTiming.Target? target) => cache.Measure(ctrl, target, Capture, default, () => now).Reused;
+    var first = cache.Measure(ctrl, key, Capture, default, () => now);
+    Require(!first.Reused && first.Result.FirstMs == 1600 && first.Result.NextMs == 40);
+    Require(first.Result.Explain(false).Contains("首帧") && first.Result.Explain(false).Contains("恢复"));
+    Require(Cached(key) && calls==2);
+    now += 60000;
+    Require(!Cached(key) && calls==4);
+    ctrl = new object();
+    Require(!Cached(key));
+    Require(!Cached(key with { Width=1300 }));
+    Require(!Cached(key with { Window=43 }));
+    Require(!Cached(key with { Pid=99 }));
+    Require(!Cached(key with { Mode="DXGI" }));
+    Require(!Cached(null) && !Cached(null) && !Cached(key));
+    now += 61000;
+    int transitions=0;
+    var bad = cache.Measure(ctrl, key, () => ++transitions>1, default, () => now);
+    Require(!bad.Result.Valid && bad.Result.Explain(false).Contains("失败") && !Cached(key));
+    var cts = new CancellationTokenSource();
+    int probes = 0;
+    try
+    {
+        cache.Measure(new object(), key, () => { cts.Cancel(); probes++; return true; }, cts.Token);
+        throw new Exception("Cancellation was ignored");
+    }
+    catch (OperationCanceledException) { Require(probes == 1); }
+    Require(!Cached(key));
+});
+
 Sync("infinite brush count uses native unlimited sentinel without changing action parameters", () =>
 {
     var result = JsonNode.Parse(TaskScriptPlan.NormalizeRepeatLimits("{\"loop\":{\"max_hit\":-1,\"custom_action_param\":{\"max_hit\":-1}},\"finite\":{\"max_hit\":3}}"))!;
@@ -782,6 +819,30 @@ Sync("AIR and DPI scaling preserve normalized geometry but aspect changes do not
 var gameIdentity = new TaskWindowIdentity("造梦盒子v1.9 - By Duskeye", "ApolloRuntimeContentWindow");
 TaskWindowCandidate GameWindow(nint handle = 0xE1652, int pid = 20764) =>
     new(handle, pid, gameIdentity, new(1175, 737), new(1191, 776), true);
+Sync("minor client jitter keeps the initial readiness anchor and returns live bounds", () =>
+{
+    var original = GameWindow();
+    var ready = new TaskWindowReadiness(original.Pid, gameIdentity);
+    TaskWindowCandidate Shift(int dx) => original with
+    {
+        ClientSize = new(1175 + dx, 737), OuterSize = new(1191 + dx, 776)
+    };
+    Require(ready.Observe([original], TimeSpan.Zero) == null);
+    Require(ready.Observe([Shift(3)], TimeSpan.FromMilliseconds(900)) == null);
+    Require(ready.Observe([Shift(6)], TimeSpan.FromSeconds(1)) == Shift(6));
+    Require(ready.Observe([Shift(9)], TimeSpan.FromSeconds(1.1)) == null);
+    Require(ready.Observe([Shift(9)], TimeSpan.FromSeconds(2.1)) == Shift(9));
+    Require(new TaskWindowSize(1148,720).CompatibleBounds(new(1156,720)));
+    Require(!new TaskWindowSize(1148,720).CompatibleBounds(new(1148,726)));
+    Require(!new TaskWindowSize(2296,1440).CompatibleBounds(new(2305,1440)));
+    Require(!new TaskWindowSize(1148,720).CompatibleBounds(new(0,0)));
+    Require(!new TaskWindowSize(1148,720).SameNormalizedFrame(new(1157,720)));
+});
+Sync("backpack entry failure explains how to resume without resetting the box", () =>
+{
+    var text = TaskAttempt.Describe("navigation_bag_entry_missing", null);
+    Require(text.Contains("背包") && text.Contains("遮挡"));
+});
 Sync("early Windows box titles and scaled clients reconnect without relaxing process identity", () =>
 {
     foreach (var title in new[] { "造梦盒子 - By Duskeye", "造梦盒子v1.4 - By Duskeye",

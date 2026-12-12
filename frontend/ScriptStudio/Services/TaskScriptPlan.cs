@@ -102,6 +102,7 @@ public static class TaskScriptPlan
             if (binding != null)
             {
                 complete["file"] = recording!["path"]!.DeepClone();
+                complete["expected_binding_id"] = plan["id"]?.DeepClone();
                 complete["expected_recording_file"] = recording["file"]!.DeepClone();
                 complete["expected_recording_sha256"] = recording["sha256"]!.DeepClone();
             }
@@ -121,6 +122,7 @@ public static class TaskScriptPlan
                 var combined = TaskRecoveryPolicy.MergePipelineOverrides(new JsonArray(defaults, parameters.DeepClone()).ToJsonString());
                 foreach (var value in combined) parameters[value.Key] = value.Value?.DeepClone();
                 foreach (var value in Playback(recording)) parameters[value.Key] = value.Value?.DeepClone();
+                parameters["expected_binding_id"] = plan["id"]?.DeepClone();
                 var action = pipeline[name]!["action"]!.AsObject();
                 action["type"] = "Custom";
                 action["param"]!["custom_action"] = "battle_play";
@@ -157,6 +159,7 @@ public static class TaskScriptPlan
         parameters["phase"] = "begin";
         parameters["game_management"] = new JsonObject { ["restart_on_failure"] = options.RestartOnFailure };
         parameters["file"] = plan["recording"]!["path"]!.DeepClone();
+        parameters["expected_binding_id"] = plan["id"]?.DeepClone();
         parameters["expected_recording_file"] = plan["recording"]!["file"]!.DeepClone();
         parameters["expected_recording_sha256"] = plan["recording"]!["sha256"]!.DeepClone();
         var destination = Parameters(pipeline, entry); destination.Clear();

@@ -40,7 +40,8 @@ class RecognitionDefaultsTests(unittest.TestCase):
                         self.assertEqual(threshold, .90, path)
                     elif isinstance(template, str) and template.startswith('navigation/scroll/town6-') and path.name == 'navigation.json':
                         self.assertEqual(threshold, .90 if template.endswith('24.png') else .83)
-                    elif template == 'navigation/templates/daily-expanded/top-collapse.png':
+                    elif isinstance(template, list) and 'navigation/templates/daily-expanded/top-collapse.png' in template:
+                        self.assertIn('navigation/templates/map-b/top-collapse.png', template)
                         self.assertEqual(threshold, .75)
                     elif template == 'navigation/settings/continue.png':
                         self.assertEqual(threshold, .80)

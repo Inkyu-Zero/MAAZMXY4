@@ -8,7 +8,7 @@
 #
 """生存大冒险 —— 决策核心（纯逻辑，不依赖 maa，可独立测试）
 
-机制（依据用户提供的攻略表转录，见 assets/data/adventure.json）：
+机制（依据用户提供的攻略表转录，见 agent/data/adventure.json）：
   - 每个事件有 4 个选项，每个选项带「成功要求」属性门槛；
   - 当前属性 >= 全部门槛 → 必定成功，否则必定失败（硬门槛，已与用户确认）；
   - 成功/失败分别结算属性增减；每阶段按成败给积分。
@@ -26,6 +26,9 @@ import json
 import math
 import os
 import pickle
+import tempfile
+from contextlib import contextmanager
+from itertools import islice
 import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
@@ -59,7 +62,7 @@ _CHAR_ALIAS: Dict[str, str] = {
     "小砂": "小沙", "小纱": "小沙",
     "小诸": "小猪", "小朱": "小猪",
     "小候": "小猴", "小侯": "小猴",
-    "小王": "小玉", "小五": "小玉",
+    "小王": "小玉", "小五": "小玉", "玉兔": "小玉",
 }
 
 
@@ -165,6 +168,9 @@ class Decision:
     plan: str = ""
 
     def describe(self) -> str:
+        if self.plan == "rl":
+            return (f"[{self.event}] 强化学习选择第 {self.index + 1} 项「{self.text}」"
+                    f"（预计本题 +{self.score:g} 分，属性变化 {self.gains or '无'}）")
         tag = {
             "seq": "［精确·已知题序］",
             "stage": "［精确·按阶段］",
@@ -400,15 +406,8 @@ def future_value(
 # 也就是 tools/adventure_upper_bound.py 算的那个上界；直接对每个选项取 argmax
 # 就是最优策略。
 #
-# 代价（单角色，实测 tools/_report_final.py 的「建表成本」一节）：
-#   把阶段 1 的 4 个事件各决策一次（比真局更狠）最坏 77 万状态 / 27 秒；
-#   真局首题只抽到其中 1 个事件，所以线上首题通常 10~20 秒，
-#   之后每道题都命中缓存，增量几乎为零。
-#   为了不每局都重付这笔钱，表**跨局保留**，只在状态数超过
-#   EXACT_RESET_THRESHOLD 时才清空（见 maybe_reset_exact_memo）——
-#   同一次会话里第 2 局起基本不额外花钱。
-#   （pipeline 的「生存大冒险_读题」节点因此把 timeout 放宽到 90 秒，
-#   默认 20 秒在慢机器上会因为识别超时直接走 on_error 结束整局。）
+# 首题代价取决于角色、问题和已缓存的状态。只保留当前角色的表，
+# 结算时写回有效增量，跨进程使用相同的题库指纹与阶段设置。
 # 收益（4 个全新题序池 × 400 条 × 7 个真实角色 = 11,200 对，成对比较）：
 #   改造前 73.21 → 启发式 75.00 → 精确 75.88；理论上界（不知题序）76.32。
 #   即 +2.67（t = +32.1），把可抢的 +3.11 里拿掉了 86%。
@@ -416,13 +415,7 @@ def future_value(
 # 启发式保留为「题库元信息不完整 / 状态数异常」时的兜底。
 EXACT_ENABLED = True
 
-# 状态数硬上限。实测（tools/measure_table_warm.py）：
-#   有放回：单角色单事件（= 线上首题）最坏约 38~48 万状态，10~20 秒；
-#           7 个角色的并集约 112 万~150 万状态。
-#   阶段内不放回：单角色 85~149 万状态、40~81 秒；7 角色并集 600~1000 万。
-# 所以接入不放回之后不能再整表常驻 7 个角色，改成**按角色清表**
-# （见 maybe_reset_exact_memo），上限 180 万仍按「单角色」定。
-# 内存代价约 150 MB（CPython 每条约 100 B）。
+# 每个角色的表分别保存，内存中只保留当前角色。
 EXACT_MAX_STATES = 1_800_000
 
 # 到上限时在半数处裁剪，而不是把精确策略整体关掉（旧行为）。
@@ -433,22 +426,17 @@ _EXACT_BITS = 7  # 每个属性占 7 bit：健康上限 99、其余属性 <=10�
 _EXACT_QSHIFT = _EXACT_BITS * len(ATTRS)  # 题号必须整体挪到 6 个属性字段之上
 
 # 「阶段内不放回」的 used 掩码宽度。取 16 位够装最大池（stage3 有 15 个事件）。
-# 状态键 = (q << (QSHIFT + MSHIFT)) | (pack(attrs) << MSHIFT) | used
+# 外层索引为题号和阶段内已出现的题目，内层键只需六维属性。
 _EXACT_MSHIFT = 16
 
-# 哪些阶段按「不放回」建模。默认关闭，可用环境变量覆盖（调试用）。
-# 为什么不默认开：不放回让状态数涨到 3 倍、单角色建表 20 秒 -> 75 秒，
-# 而它只值 +0.26 分，且这张表只在「读不到题序」时才会用到。
-#   ADV_NOREP_STAGES=4        只对 stage4
-#   ADV_NOREP_STAGES=         全部关闭（等价于旧的有放回行为）
-#   默认 1,2,3,4,5 —— 全阶段不放回（游戏内同阶段不重复出题）。
-#   代价是一次性建表（单角色 75~163 万状态、34~80 秒），
-#   已由 debug/exact_cache 的磁盘缓存吸收，第二次起 0.2 秒。
+# 默认全部阶段不放回。调试时可用 ADV_NOREP_STAGES 指定子集。
 EXACT_NOREP_STAGES = frozenset(
     int(x) for x in os.environ.get("ADV_NOREP_STAGES", "1,2,3,4,5").split(",") if x.strip()
 )
 
-_exact_memo: Dict[int, float] = {}
+_exact_memo: Dict[int, Dict[int, float]] = {}
+# 大量状态有完全相同的期望分。复用原值，不做舍入。
+_score_values: Dict[float, float] = {}
 _exact_src: Optional[int] = None
 _exact_event_slot: Dict[str, int] = {}  # 事件名 → 它在所属阶段池子里的槽位（0 基）
 _exact_character: str = ""  # 当前归纳表对应的角色（换角色才清表）
@@ -466,12 +454,13 @@ _exact_trims = 0
 _exact_off_reason: Optional[str] = None
 _exact_fp: str = ""  # 题库内容指纹（缓存键的一部分）
 
-# 归纳表磁盘缓存：建表是纯计算，同一份题库 + 同一角色结果永远一样，
-# 进程一退就丢太浪费（再开又要重算 74~80 秒），所以落盘复用。
-# 只缓存记忆化表本身，阶段/选项结构每次照常重建（很便宜），
-# 题库一改指纹就变、旧缓存自动失效。
-_EXACT_CACHE_VER = 3
-_exact_cache_state: Dict[str, Any] = {"tried": False, "loaded": False, "saved": False}
+# 只缓存期望分。角色、阶段设置及题库指纹必须匹配。
+# v4 逐组存取，仍能迁移 v3 单表。
+_EXACT_CACHE_VER = 4
+_CACHE_GROWTH = 20_000
+_exact_cache_state: Dict[str, Any] = {"tried": False, "loaded": False}
+# 同一阶段最后一题的单个事件得分与已经抽走的其他事件无关。仅在一次决策内复用。
+_slot_values: Dict[int, list] = {}
 
 
 class _ExactOverflow(Exception):
@@ -482,7 +471,7 @@ def _exact_disable(reason: str) -> None:
     global EXACT_ENABLED, _exact_off_reason
     EXACT_ENABLED = False
     _exact_off_reason = reason
-    _exact_memo.clear()
+    reset_exact_memo()
 
 
 def _fingerprint(events: Mapping[str, Mapping[str, Any]]) -> str:
@@ -495,8 +484,8 @@ def _fingerprint(events: Mapping[str, Mapping[str, Any]]) -> str:
         return ""
 
 
-def _exact_cache_key() -> str:
-    return "|".join([str(_EXACT_CACHE_VER), _exact_fp, _exact_character or "default",
+def _exact_cache_key(version=_EXACT_CACHE_VER) -> str:
+    return "|".join([str(version), _exact_fp, _exact_character or "default",
                      ",".join(str(s) for s in sorted(EXACT_NOREP_STAGES))])
 
 
@@ -513,21 +502,85 @@ def _exact_cache_file() -> Optional[str]:
 
 
 def _announce_first_build(reason: str) -> None:
-    """首次给某个角色铺归纳表时先吭一声。
+    print("正在为「%s」构建 DP 归纳表（%s）。首次计算可能需要一些时间，请稍候。"
+          % (_exact_character or "当前角色", reason), flush=True)
 
-    铺表要 30~80 秒，这期间 agent 一行日志都不会再打，界面上看着就像卡死
-    （用户反馈过「没反应了」）。缓存是按角色分别落盘的，所以每个角色第一次
-    跑都会走到这里；第二个角色起照样提示，只是各自的缓存文件不同。
-    """
-    print("首次构建「%s」的归纳表（%s）：约 75~163 万状态，"
-          "视机器需 30~80 秒，期间界面不会有任何反应，请稍候……"
-          % (_exact_character or "当前角色", reason),
-          flush=True)
+
+def _cache_revision(stat):
+    return stat.st_ino, stat.st_size, stat.st_mtime_ns
+
+
+def _disk_revision(path):
+    try:
+        return _cache_revision(os.stat(path))
+    except FileNotFoundError:
+        return None
+
+
+@contextmanager
+def _cache_publish_lock(path):
+    # 系统锁随文件关闭或进程退出释放，只覆盖最终复核和替换，不阻塞其他局的计算。
+    with open(path + ".lock", "a+b") as lock:
+        if os.name == "nt":
+            import msvcrt
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+
+
+def _opening_states(table):
+    # q=1..4 covers the expensive opening branches. The current event is
+    # decided outside the memo, so q=0 is never an opening-state dependency.
+    return sum(len(group) for key, group in table.items() if 1 <= key >> _EXACT_MSHIFT <= 4)
+
+
+def _read_exact_table(fp):
+    """Read one bucket at a time. Version 3 used a single packed-key dictionary."""
+    head, payload, states = pickle.load(fp)
+    legacy = head == _exact_cache_key(3)
+    if not legacy and head != _exact_cache_key():
+        raise ValueError("缓存参数不匹配")
+    if type(states) is not int or not 0 <= states <= EXACT_MAX_STATES:
+        raise ValueError("缓存状态数异常")
+    table, scores = {}, {}
+    legacy_trimmed = False
+    if legacy:
+        # v3 incremented the counter before descending into each child. A trim
+        # reset it to len(memo) before the pending stack inserted its results.
+        # Only that final recursion depth may be missing from the counter.
+        if (not isinstance(payload, dict) or len(payload) > EXACT_MAX_STATES
+                or not 0 <= len(payload) - states <= len(_exact_qstage)):
+            raise ValueError("旧缓存状态数不符")
+        legacy_trimmed = len(payload) != states
+        states = len(payload)
+        mask = (1 << _EXACT_MSHIFT) - 1
+        attrs_mask = (1 << _EXACT_QSHIFT) - 1
+        while payload:
+            key, value = payload.popitem()
+            prefix = ((key >> _EXACT_QSHIFT) & ~mask) | (key & mask)
+            attrs = (key >> _EXACT_MSHIFT) & attrs_mask
+            table.setdefault(prefix, {})[attrs] = scores.setdefault(value, value)
+    else:
+        if type(payload) is not int or not 0 <= payload <= states:
+            raise ValueError("缓存分组数量异常")
+        for _ in range(payload):
+            prefix, bucket = pickle.load(fp)
+            if type(prefix) is not int or prefix in table or not isinstance(bucket, dict) or not bucket:
+                raise ValueError("缓存分组异常")
+            for key, value in bucket.items():
+                bucket[key] = scores.setdefault(value, value)
+            table[prefix] = bucket
+    if sum(map(len, table.values())) != states or fp.read(1):
+        raise ValueError("缓存内容不完整")
+    return table, scores, states, legacy, legacy_trimmed
 
 
 def _exact_cache_load() -> bool:
-    """尝试从磁盘恢复记忆化表，命中返回 True（同时把状态数补回来）。"""
-    global _exact_states
+    """每次换角色、题库后仅载入一次，同时记录本进程实际读到的文件版本。"""
+    global _exact_states, _exact_memo, _score_values
     st = _exact_cache_state
     if st["tried"]:
         return st["loaded"]
@@ -535,75 +588,109 @@ def _exact_cache_load() -> bool:
     if not EXACT_ENABLED or not _exact_fp:
         return False
     path = _exact_cache_file()
-    if not path or not os.path.exists(path):
-        _announce_first_build("还没有缓存文件")
+    st.update(path=path, key=_exact_cache_key(), revision=None, base=0, trimmed=False)
+    if not path:
         return False
     try:
-        t0 = time.time()
-        with gzip.open(path, "rb") as fp:
-            head, memo, states = pickle.load(fp)
-        if head != _exact_cache_key():
-            _announce_first_build("缓存参数不匹配，需要重算")
-            return False
-        _exact_memo.clear()
-        _exact_memo.update(memo)
-        _exact_states = int(states)
-        st["loaded"] = True
+        t0 = time.monotonic()
+        with open(path, "rb") as raw:
+            st["revision"] = _cache_revision(os.fstat(raw.fileno()))
+            with gzip.GzipFile(fileobj=raw, mode="rb") as fp:
+                memo, scores, states, legacy, legacy_trimmed = _read_exact_table(fp)
+        _exact_memo, _score_values, _exact_states = memo, scores, states
+        st.update(loaded=True, base=states, legacy=legacy, legacy_trimmed=legacy_trimmed,
+                  opening=_opening_states(memo))
         print("归纳表缓存命中：%s（%s 状态，载入 %.1fs）"
-              % (os.path.basename(path), format(len(memo), ","), time.time() - t0),
+              % (os.path.basename(path), format(_exact_states, ","), time.monotonic() - t0),
               flush=True)
         return True
+    except FileNotFoundError:
+        _announce_first_build("还没有缓存文件")
     except Exception:
         _announce_first_build("缓存读取失败，需要重算")
-        return False
+    return False
 
 
-def _exact_cache_maybe_save() -> None:
-    """首次铺完表后落盘一次（半成品不写）。"""
+def save_exact_cache() -> bool:
+    """结算时只发布有实质增长的表。裁剪后必须保留原开局分支且新增覆盖。"""
     st = _exact_cache_state
-    if st["saved"] or st["loaded"] or len(_exact_memo) < 20000:
-        return
-    st["saved"] = True
-    path = _exact_cache_file()
-    if not path:
-        return
+    path = st.get("path")
+    if (not EXACT_ENABLED or not path or st["key"] != _exact_cache_key()
+            or sum(map(len, _exact_memo.values())) != _exact_states):
+        return False
+    opening = _opening_states(_exact_memo)
+    if st.get("trimmed") and st["revision"] is not None:
+        # A smaller partial table must not displace a complete one. Only
+        # an already-trimmed v3 table can migrate with fewer total states.
+        if _exact_states < st["base"] and not st.get("legacy_trimmed"):
+            return False
+        if st.get("lost_opening") or opening <= st.get("opening", opening):
+            return False
+    elif not st.get("legacy") and _exact_states - st["base"] < _CACHE_GROWTH:
+        return False
+    tmp = None
     try:
-        t0 = time.time()
-        tmp = path + ".tmp"
-        with gzip.open(tmp, "wb", compresslevel=1) as fp:
-            pickle.dump((_exact_cache_key(), dict(_exact_memo), _exact_states), fp,
-                        protocol=pickle.HIGHEST_PROTOCOL)
-        os.replace(tmp, path)
+        if _disk_revision(path) != st["revision"]:
+            return False
+        started = time.monotonic()
+        with tempfile.NamedTemporaryFile(dir=os.path.dirname(path), suffix=".tmp", delete=False) as raw:
+            tmp = raw.name
+            with gzip.GzipFile(fileobj=raw, mode="wb", compresslevel=1) as fp:
+                pickle.dump((st["key"], len(_exact_memo), _exact_states), fp, protocol=pickle.HIGHEST_PROTOCOL)
+                for item in _exact_memo.items():
+                    pickle.dump(item, fp, protocol=pickle.HIGHEST_PROTOCOL)
+        with _cache_publish_lock(path):
+            if _disk_revision(path) != st["revision"]:
+                return False
+            os.replace(tmp, path)
+            tmp = None
+            st.update(revision=_disk_revision(path), base=_exact_states, legacy=False, legacy_trimmed=False,
+                      trimmed=False, opening=opening, lost_opening=False)
         print("归纳表已缓存：%s（%s 状态，写入 %.1fs）"
-              % (os.path.basename(path), format(len(_exact_memo), ","), time.time() - t0),
+              % (os.path.basename(path), format(_exact_states, ","), time.monotonic() - started),
               flush=True)
-    except Exception:
-        pass
+        return True
+    except Exception as exc:
+        print("本局未保存策略缓存（%s），不影响本局结果。" % type(exc).__name__, flush=True)
+        return False
+    finally:
+        if tmp:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
 
 
 def reset_exact_memo() -> None:
     """强制清空记忆化表（测试与调试用）。"""
     global _exact_states, _exact_trims
     _exact_memo.clear()
+    _score_values.clear()
     _exact_states = 0
     _exact_trims = 0
-    _exact_cache_state.update(tried=False, loaded=False, saved=False)
+    _slot_values.clear()
+    _exact_cache_state.clear()
+    _exact_cache_state.update(tried=False, loaded=False)
 
 
 def _trim_exact_memo() -> None:
-    """缓存到上限时丢掉最早插入的一半。
-
-    表是纯缓存，丢条目只会让后续重算，**不会改变任何判定结果** ——
-    所以这里选择「重算」而不是旧实现的「把精确策略永久关掉」
-    （旧行为代价 1.05 分/局，而且是静默的）。
-    """
+    """优先保留前几题的分支。后续分组按插入顺序释放较早的一半。"""
     global _exact_states, _exact_trims
-    n = len(_exact_memo)
-    if not n:
+    if not _exact_memo:
         return
-    for k in list(_exact_memo)[: n // 2]:
-        del _exact_memo[k]
-    _exact_states = len(_exact_memo)
+    _exact_cache_state["trimmed"] = True
+    # Preserve the upper part of the decision tree unless it alone fills
+    # half the budget. Losing even one of these states can rebuild most of it.
+    preserve = _opening_states(_exact_memo) < EXACT_MAX_STATES // 2
+    if not preserve:
+        _exact_cache_state["lost_opening"] = True
+    for prefix, bucket in _exact_memo.items():
+        if preserve and 1 <= prefix >> _EXACT_MSHIFT <= 4:
+            continue
+        for key in list(islice(bucket, len(bucket) // 2)):
+            del bucket[key]
+    _score_values.clear()
+    _exact_states = sum(map(len, _exact_memo.values()))
     _exact_trims += 1
 
 
@@ -624,17 +711,15 @@ def maybe_reset_exact_memo(character: Optional[str] = None) -> bool:
         return False
     if _exact_character == c:
         return False
-    had = len(_exact_memo)
+    had = _exact_states
     _exact_character = c
-    if not had:
-        return False
     reset_exact_memo()
-    return True
+    return bool(had)
 
 
 def exact_stats() -> Tuple[int, int]:
     """返回 (记忆化状态数, 已展开节点数)，供日志使用。"""
-    return len(_exact_memo), _exact_states
+    return sum(map(len, _exact_memo.values())), _exact_states
 
 
 def ensure_exact_index(events: Mapping[str, Mapping[str, Any]]) -> bool:
@@ -648,7 +733,7 @@ def ensure_exact_index(events: Mapping[str, Mapping[str, Any]]) -> bool:
     return _build_exact_tables(events)
 
 
-def question_for_event(event: str, answered: Dict[int, list]) -> Optional[int]:
+def question_for_event(event: str, answered: Dict[int, list], *, start=0, stage=None, turns=None) -> Optional[int]:
     """由「这一题是什么事件」反推它是本局第几题（0 基），推不出返回 None。
 
     题号**不能**用「决策次数」推。点击有时落不到新题上（截图还是上一题），
@@ -661,10 +746,12 @@ def question_for_event(event: str, answered: Dict[int, list]) -> Optional[int]:
     本函数会就地把新事件登记进去。事件已在列表里 = 同一题被重复读取，
     返回同一题号、不推进。
     """
-    st = _exact_event_stage.get(event)
+    st = stage if stage is not None else _exact_event_stage.get(event)
     if st is None:
         return None
-    qs = _exact_stage_qs.get(st) or []
+    qs = (_exact_stage_qs.get(st) or []) if turns is None else [i for i, s in enumerate(turns) if s == st]
+    if start in qs:
+        qs = qs[qs.index(start):]
     if not qs:
         return None
     seen = answered.setdefault(int(st), [])
@@ -814,12 +901,12 @@ def _pack(attrs: Tuple[int, ...]) -> int:
     B = _EXACT_BITS
     M = (1 << B) - 1
     return (
-        (int(a) & M)
-        | ((int(b) & M) << B)
-        | ((int(c) & M) << (2 * B))
-        | ((int(d) & M) << (3 * B))
-        | ((int(e) & M) << (4 * B))
-        | ((int(f) & M) << (5 * B))
+        (a & M)
+        | ((b & M) << B)
+        | ((c & M) << (2 * B))
+        | ((d & M) << (3 * B))
+        | ((e & M) << (4 * B))
+        | ((f & M) << (5 * B))
     )
 
 
@@ -877,15 +964,14 @@ def _exact_value(q: int, attrs: Tuple[int, ...], used: int = 0) -> float:
     global _exact_states
     if q >= len(_exact_qstage) or attrs[_exact_hidx] <= 0:
         return 0.0
-    key = (q << (_EXACT_QSHIFT + _EXACT_MSHIFT)) | (_pack(attrs) << _EXACT_MSHIFT) | used
-    got = _exact_memo.get(key)
+    prefix = (q << _EXACT_MSHIFT) | used
+    bucket = _exact_memo.get(prefix)
+    if bucket is None:
+        bucket = _exact_memo[prefix] = {}
+    key = _pack(attrs)
+    got = bucket.get(key)
     if got is not None:
         return got
-    if _exact_states >= EXACT_MAX_STATES:
-        if _exact_trims >= _EXACT_MAX_TRIMS:
-            raise _ExactOverflow()
-        _trim_exact_memo()
-    _exact_states += 1
     st = _exact_qstage[q]
     win, lose = _stage_scores.get(st, (0, 0))
     pools = _exact_compiled[st]
@@ -897,8 +983,21 @@ def _exact_value(q: int, attrs: Tuple[int, ...], used: int = 0) -> float:
     cap = _exact_cap
     tot = 0.0
     cnt = 0
+    shared = None
+    if used and not norep_here:
+        # 只缓存当下确实抽得到的事件，按原顺序相加以保持浮点结果一致。
+        group = (q << _EXACT_QSHIFT) | key
+        shared = _slot_values.get(group)
+        if shared is None:
+            if len(_slot_values) >= 4096:
+                _slot_values.clear()
+            shared = _slot_values[group] = [None] * len(pools)
     for slot, opts in enumerate(pools):
         if used & (1 << slot):  # 本阶段已经被抽走过的事件，不会再出现
+            continue
+        if shared is not None and shared[slot] is not None:
+            tot += shared[slot]
+            cnt += 1
             continue
         nxt_used = (used | (1 << slot)) if norep_here else 0
         best_v = -1e18
@@ -909,6 +1008,11 @@ def _exact_value(q: int, attrs: Tuple[int, ...], used: int = 0) -> float:
                     if attrs[i] < v:
                         ok = False
                         break
+            if nq == len(_exact_qstage):
+                best_v = max(best_v, win if ok else lose)
+                if best_v == max(win, lose):
+                    break
+                continue
             pairs = succ if ok else fail
             if pairs:
                 nxt = list(attrs)
@@ -922,10 +1026,20 @@ def _exact_value(q: int, attrs: Tuple[int, ...], used: int = 0) -> float:
             val = (win if ok else lose) + _exact_value(nq, nxt, nxt_used)
             if val > best_v:
                 best_v = val
-        tot += best_v if best_v > -1e17 else 0.0
+        score = best_v if best_v > -1e17 else 0.0
+        if shared is not None:
+            shared[slot] = score
+        tot += score
         cnt += 1
     res = (tot / cnt) if cnt else 0.0
-    _exact_memo[key] = res
+    # Recursive calls may have grown or trimmed the table. Only count the
+    # new state when we actually insert it.
+    if _exact_states >= EXACT_MAX_STATES:
+        if _exact_trims >= _EXACT_MAX_TRIMS:
+            raise _ExactOverflow()
+        _trim_exact_memo()
+    bucket[key] = _score_values.setdefault(res, res)
+    _exact_states += 1
     return res
 
 
@@ -949,8 +1063,7 @@ def exact_choice(
     opts = _exact_event_opts.get(event_name)
     if not opts:
         return None
-    if _exact_cache_load():
-        pass  # 命中：下面的 _eval_options 直接查表，不再枚举
+    _exact_cache_load()
     st = _exact_qstage[question]
     win, lose = _stage_scores.get(st, (0, 0))
     t = tuple(int(attrs.get(a, 0)) for a in ATTRS)
@@ -969,7 +1082,8 @@ def exact_choice(
     except _ExactOverflow:
         _exact_disable("状态数超过上限")
         return None
-    _exact_cache_maybe_save()
+    finally:
+        _slot_values.clear()
     return res
 
 

@@ -16,12 +16,13 @@
   "生存大冒险_读题": recognition = Custom(adventure_read), action = Click, target = true(自身)
   → 本识别器返回的 box 就是目标选项行的矩形，pipeline 的 Click 点其中心。
 
-事件识别依据在 assets/data/adventure_ui.json 的 events.*.match（正则列表），
-未登记的事件会走「采集分支」：记录题干文本到 debug/adventure/collected.jsonl，并先点第 1 项继续推进。
+事件识别依据在 agent/data/adventure_ui.json 的 events.*.match（正则列表）。
+未登记的事件仅记录到 debug/adventure/collected.jsonl，等待新的可识别画面。
 """
 
 from __future__ import annotations
 
+from functools import lru_cache
 import json
 import os
 import re
@@ -61,7 +62,7 @@ LOG_PATH = os.path.join(LOG_DIR, "adventure.log")
 
 QUESTION_NODE = "生存大冒险_识别题干"
 # 改动 agent 代码后改这个值，日志里就能确认「agent 到底加载了哪一版」
-AGENT_VERSION = "2026-10-29-managed-boundary"
+AGENT_VERSION = "2026-12-12-dp-ppo"
 CHARACTER_NODE = "生存大冒险_角色"
 ATTR_NODE_FMT = "生存大冒险_属性_{}"
 OPTION_NODE_FMT = "生存大冒险_选项_{}"
@@ -111,6 +112,9 @@ class _State:
     stage_seen: Dict[int, list] = {}
     # 本局的策略/耗时那行只打一次（重复读取第 1 题时不再刷屏）
     strategy_logged: bool = False
+    policy = None  # None 为默认 DP。强化学习仅在本次任务明确选择时加载。
+    start_question: int = 0
+    answer_detail = None
     # 开局认出的角色名与它的初始六维（第 1 题时识别一次）
     character: str = ""
     char_checked: bool = False
@@ -158,9 +162,8 @@ def _log(msg: str) -> None:
     line = f"[{time.strftime('%H:%M:%S')}] {msg}"
     print(msg, flush=True)
     try:
-        _ensure_dirs()
-        with open(LOG_PATH, "a", encoding="utf-8") as f:
-            f.write(line + "\n")
+        from rolling_log import append_log
+        append_log(LOG_PATH, line + "\n")
     except Exception:
         pass
 
@@ -176,7 +179,8 @@ def _plan_label(decision) -> str:
     """把 Decision.plan 翻成人话，日志里一眼看出走的是哪条策略。"""
     return {
         "seq": "精确·前向规划",
-        "stage": "精确·按阶段（后向归纳）",
+        "stage": "DP·按阶段（后向归纳）",
+        "rl": "强化学习（PPO）",
     }.get(getattr(decision, "plan", ""), "启发式")
 
 
@@ -191,11 +195,13 @@ def _log_once(key: str, msg: str) -> None:
     _log(msg)
 
 
+@lru_cache(maxsize=1)
 def _ui() -> Dict[str, Any]:
     with open(UI_PATH, "r", encoding="utf-8") as f:
         return json.load(f)
 
 
+@lru_cache(maxsize=1)
 def _events() -> Dict[str, Any]:
     return logic.load_events()
 
@@ -794,8 +800,6 @@ def _collect(
         _log(f"写入采集记录失败：{exc}")
 
 
-_RESULT_MARKS = ("冒险成功", "冒险失败", "直降为0", "结束冒险")
-
 # 结算识别专用节点（pipeline 里 ROI 放大到题干+选项+按钮）
 RESULT_NODE = "生存大冒险_结算识别"
 # check 阶段只认「真的结算了」（成功/失败/直降），不能含「结束冒险」——
@@ -840,7 +844,7 @@ def _panel(text: str) -> None:
 def _result_mark(text: str) -> str:
     """结算面板的特征文案。认到就说明这一局已经结束，任务该收工了。"""
     body = text or ""
-    for one in _RESULT_MARKS:
+    for one in _CHECK_MARKS:
         if one in body:
             return one
     hit = re.search(r"获得\s*\d+\s*积分", body)
@@ -892,7 +896,10 @@ def _log_result(context: Context, question: str, mark: str) -> None:
     if STATE.score_by_q:
         mine = STATE.total_score()
         hit = re.search(r"获得\s*(\d+)\s*积分", question or "")
-        if hit:
+        if STATE.start_question:
+            actual = f"实测整局 {int(hit.group(1))} 分｜" if hit else ""
+            _log(f"本局结束：{actual}接管后预计 {mine} 分（{len(STATE.score_by_q)} 题）")
+        elif hit:
             real = int(hit.group(1))
             tail = "一致" if real == mine else f"差 {real - mine:+d}"
             _log(f"本局结束：实测 {real} 分｜预计 {mine} 分（{tail}）")
@@ -908,7 +915,7 @@ def _log_result(context: Context, question: str, mark: str) -> None:
     else:
         answered = list(_seen)
     god_line = ""
-    if answered and not getattr(STATE, "god_logged", False):
+    if answered and STATE.policy is None and not getattr(STATE, "god_logged", False):
         STATE.god_logged = True
         try:
             if len(answered) < 10:
@@ -928,12 +935,15 @@ def _log_result(context: Context, question: str, mark: str) -> None:
             god_line = f"上帝视角　计算失败（{type(exc).__name__}: {exc}）"
         if god_line:
             _log(god_line)
-    panel = (f"**本局结束**：识别到「{mark}」｜预计 {STATE.total_score()} 分\n\n"
+    scope = "接管后预计" if STATE.start_question else "预计"
+    panel = (f"**本局结束**：识别到「{mark}」｜{scope} {STATE.total_score()} 分\n\n"
              f"六维　{'　'.join(f'{k} {v}' for k, v in STATE.attrs.items())}")
     if god_line:
         panel += "\n\n" + god_line
     _panel(panel)
     _log(f"识别到「{mark}」，本局结束，任务收工")
+    if STATE.policy is None:
+        logic.save_exact_cache()
 
 
 def _apply(attrs: Dict[str, int], gains: Dict[str, int]) -> Dict[str, int]:
@@ -988,6 +998,14 @@ def _find_close_button(image):
     if not total:
         return (left + cell // 2, top + cell // 2)
     return (sum_x // total, sum_y // total)
+
+
+# Original 1147 x 720 reference. The current character covers the active
+# marker, so only previously completed questions are gold.
+_DOT_X0 = 355.0 / 1147
+_DOT_STEP = 71.7 / 1147
+_DOT_Y = 150.0 / 720
+_DOT_COUNT = 10
 
 
 def _question_from_progress(image) -> int:
@@ -1231,7 +1249,6 @@ class AdventureEntryRoute(CustomAction):
     def run(self, context, argv) -> bool:
         from script_task import capture  # noqa: PLC0415
 
-
         # 这个入口是通用的：pipeline 用 custom_action_param 告诉它"点开菜单后
         # 该去点哪个图标节点"。生存大冒险、航海寻宝共用同一套红叉/箭头/
         # 世界地图/返回地图的判断。
@@ -1242,6 +1259,16 @@ class AdventureEntryRoute(CustomAction):
         entry_node = str(conf.get("entry_node") or "生存大冒险_入口")
         # 入口是「一步一步往目标挪」的循环点：每轮只做一个动作，做完回来重新判。
         # 一直回来就说明动作没生效，超过 10 轮就放弃，别无限点下去。
+        if entry_node == "生存大冒险_入口":
+            # 在点击「开始冒险」前载入用户选定的模型，避免文件缺失时消耗一次机会。
+            try:
+                _selected_policy(_adventure_settings(context))
+            except (ImportError, OSError, ValueError) as exc:
+                _policy_error(exc)
+                from script_task import emit_progress
+                emit_progress(getattr(getattr(argv, "task_detail", None), "task_id", None), "failure",
+                              reason="adventure_policy_unavailable")
+                return False
         retry = _entry_retry(entry_node)
         if retry > 10:
             _log("入口已重试 %d 轮仍没到目标，放弃" % retry)
@@ -1518,21 +1545,20 @@ class AdventureTakeover(CustomAction):
     """用户已经手动进了冒险：把上一轮残留的局内状态清干净，按界面进度条定题号。"""
 
     def run(self, context: Context, argv: CustomAction.RunArg) -> bool:
-        question = _question_from_progress(getattr(argv, "image", None))
-        STATE.question = question
-        STATE.stage_seen = {}
-        STATE.finished = False
-        STATE.result_clicked = False
-        STATE.clicked_key = ()
-        STATE.repeat_count = 0
-        STATE.idle_warned = False
-        STATE.last_progress_ts = time.monotonic()
-        STATE.attrs = {}
-        STATE.initial_attrs = {}
-        STATE.character = ""
-        STATE.char_checked = False
-        STATE.score_by_q = {}
-        STATE.strategy_logged = False
+        image = getattr(argv, "image", None)
+        if image is None:
+            # Maa CustomAction.RunArg has no image. The task already captured
+            # this page before the direct takeover node, with no intervening input.
+            try:
+                image = context.tasker.controller.cached_image
+            except (AttributeError, RuntimeError):
+                image = None
+        question = _question_from_progress(image)
+        job = getattr(getattr(argv, "task_detail", None), "task_id", None)
+        if not _start_adventure(_adventure_settings(context), question, job=job):
+            return False
+        if STATE.policy is not None and question:
+            _log("本局从中途接管，强化学习仅使用可见属性及接管后的得分、已答题目。")
         _log(f"接管进行中的一局：进度条读到第 {question + 1} 题，题号按 {question} 记")
         return True
 
@@ -1641,58 +1667,111 @@ class AdventureCloseX(CustomAction):
 
     def run(self, context, argv) -> bool:
         return AdventureEntryRoute._close_window(context)
-@AgentServer.custom_action("adventure_init")
-class AdventureInit(CustomAction):
-    def run(self, context: Context, argv: CustomAction.RunArg) -> bool:
-        # 只接受显式传入的属性；没有传入就保持空账本，完全以界面 OCR 为准
-        # （角色是随机出现的，写死默认值反而会在 OCR 失败时给出错误判断）
-        param = _as_dict(getattr(argv, "custom_action_param", None))
-        STATE.management_checkpoint = None
-        if param.get('management_checkpoint') is not None:
-            from script_task import _new_state, write_status
-            checkpoint = _new_state(param['management_checkpoint'])
-            write_status(checkpoint, 'running', 'adventure_round')
-            STATE.management_checkpoint = checkpoint
-        attrs: Dict[str, int] = {}
-        for name in logic.ATTRS:
-            value = _to_int(param.get(name))
-            if value is not None:
-                attrs[name] = value
-        STATE.attrs = attrs
-        # 新的一局：题号归零、局内状态清空（归纳表**不动**，见下）
-        STATE.question = 0
-        STATE.stage_seen = {}
+
+
+def _adventure_settings(context):
+    # 接管不经过初始化节点，从相同的实例覆盖中取选项和结算标识。
+    from task_catalog import custom_parameters
+    return custom_parameters(context.get_node_data("生存大冒险_初始化") or {})
+
+
+def _selected_policy(param):
+    strategy = param.get("strategy", "dp")
+    if strategy == "dp":
+        return None
+    if strategy != "rl":
+        raise ValueError("答题策略设置无效。")
+    from adventure_policy import load_policy
+    return load_policy()
+
+
+def _policy_error(exc):
+    _log(f"无法使用所选答题策略（{exc}）。请重新安装完整客户端或在任务中改选 DP。")
+
+
+def _start_adventure(param, question=0, *, job=None):
+    from script_task import emit_progress
+    # Read each resource only once per game and refresh them on the next start.
+    _ui.cache_clear()
+    _events.cache_clear()
+    _LOGGED_ONCE.clear()
+    emit_progress(job, 'answer')
+    STATE.management_checkpoint = None
+    if param.get("management_checkpoint") is not None:
+        from script_task import _new_state, write_status
+        checkpoint = _new_state(param["management_checkpoint"])
+        checkpoint["_job"] = job
+        write_status(checkpoint, "running", "adventure_round")
+        STATE.management_checkpoint = checkpoint
+    try:
+        STATE.policy = _selected_policy(param)
+    except (ImportError, OSError, ValueError) as exc:
+        _policy_error(exc)
+        if STATE.management_checkpoint is not None:
+            write_status(STATE.management_checkpoint, "fatal", "adventure_policy_unavailable")
+        else:
+            emit_progress(job, 'failure', reason='adventure_policy_unavailable')
+        return False
+
+    STATE.attrs = {name: n for name in logic.ATTRS if (n := _to_int(param.get(name))) is not None}
+    STATE.start_question = STATE.question = question
+    STATE.stage_seen = {}
+    STATE.strategy_logged = STATE.idle_warned = STATE.god_logged = False
+    STATE.last_progress_ts = time.monotonic()
+    STATE.character = ""
+    STATE.char_checked = False
+    STATE.initial_attrs = {}
+    STATE.table_cost = 0.0
+    STATE.score_by_q = {}
+    STATE.finished = STATE.result_clicked = False
+    STATE.clicked_key = ()
+    STATE.answer_detail = None
+    STATE.repeat_count = 0
+    if STATE.policy is not None:
+        # 切换至 RL 时释放上一局常驻的 DP 表，不搭载另一套决策器。
+        logic.reset_exact_memo()
+        _log(f"答题策略为强化学习（PPO，训练 {STATE.policy.steps:,} 步）。")
+    else:
         if _hook is not None:
             try:
                 _hook.reset()
-            except Exception:                 # noqa: BLE001
+            except Exception:
                 pass
-        STATE.strategy_logged = False
-        STATE.last_progress_ts = time.monotonic()
-        STATE.idle_warned = False
-        STATE.character = ""
-        STATE.char_checked = False
-        STATE.initial_attrs = {}
-        STATE.table_cost = 0.0
-        STATE.score_by_q = {}
-        STATE.finished = False
-        STATE.last_answer = 0
-        STATE.result_clicked = False
-        # 版本标记：用来确认 agent 加载的是改过的代码（改完文件不重启 agent
-        # 会一直跑旧模块，日志里看不出区别，全靠这一行区分）
+        _log(f"答题策略为 DP（动态规划），当前常驻 {logic.exact_stats()[0]:,} 个状态。")
+    if STATE.attrs:
+        _log(f"账本初始化（来自输入项）：{STATE.attrs}")
+    return True
+
+
+@AgentServer.custom_action("adventure_init")
+class AdventureInit(CustomAction):
+    def run(self, context: Context, argv: CustomAction.RunArg) -> bool:
         _log(f"agent 代码版本：{AGENT_VERSION}")
-        # 归纳表现在整表常驻（不再按局清空）：每个角色只付一次建表钱，
-        # 整表还会落盘到 debug/exact_cache 供跨进程复用（第二次起 0.8 秒载入）；
-        # 默认开启「阶段内不放回」，所以单角色 75~163 万状态、首次建表 74~80 秒。
-        # 之后无论随机到谁都直接命中缓存 —— 这里把常驻规模打进日志，方便看「拉表工作量」。
-        resident, _nodes = logic.exact_stats()
-        if resident:
-            _log(f"复用上一局留下的归纳表：{resident:,} 状态（本局不再重建）")
-        if attrs:
-            _log(f"账本初始化（来自输入项）：{attrs}")
-        else:
-            _log("账本为空：本局六维完全以界面 OCR 识别为准")
-        return True
+        job = getattr(getattr(argv, "task_detail", None), "task_id", None)
+        return _start_adventure(_as_dict(getattr(argv, "custom_action_param", None)), job=job)
+
+
+def _select_answer(events, event, attrs, question):
+    if STATE.policy is not None:
+        return STATE.policy.choose(events, event, attrs, question, STATE.character,
+                                   STATE.stage_seen, STATE.total_score())
+    seq = None
+    if _hook is not None:
+        try:
+            seq = _hook.observe(event, question) or None
+        except Exception as exc:
+            _log(f"本地扩展模块出错（{exc}），按阶段策略走")
+    if logic.maybe_reset_exact_memo(STATE.character):
+        _log(f"换角色（{STATE.character}），归纳表已重置")
+    return logic.choose(events, event, attrs, question=question, answered=STATE.stage_seen, seq=seq)
+
+
+def _event_question(events, event):
+    if STATE.policy is not None:
+        return logic.question_for_event(event, STATE.stage_seen, start=STATE.start_question,
+                                        stage=events[event]["stage"], turns=STATE.policy.turns)
+    logic.ensure_exact_index(events)
+    return logic.question_for_event(event, STATE.stage_seen, start=STATE.start_question)
 
 
 # --------------------------------------------------------------------------- #
@@ -1709,6 +1788,9 @@ class AdventureResult(CustomRecognition):
 
     def analyze(self, context: Context, argv: CustomRecognition.AnalyzeArg):
         try:
+            checkpoint = getattr(STATE, "management_checkpoint", None)
+            if checkpoint is not None and checkpoint.get("status") == "fatal":
+                return None
             # binding 给的是 JSON 字符串（见 _as_dict 的说明），这层不解析的话
             # phase 会永远落到 "check"：结算节点该走 click 短路却变成 check，
             # 收工后每轮都 OCR 一次大 ROI 再判失败 → 第十题之后原地空转。
@@ -1733,7 +1815,10 @@ class AdventureResult(CustomRecognition):
             # 要的是「已答题数」→ 把各阶段列表长度加起来。
             seen = getattr(STATE, "stage_seen", None) or {}
             done = sum(len(v) for v in seen.values()) if isinstance(seen, dict) else len(seen)
-            if done < 9:
+            # The previous questions belong to the user's session. Count them
+            # towards the existing end-of-game gate, never as our own rewards.
+            if (max(STATE.start_question + done, STATE.question) < 9
+                    and not STATE.finished and not STATE.result_clicked):
                 return None
 
             image = getattr(argv, "image", None)
@@ -1755,10 +1840,7 @@ class AdventureResult(CustomRecognition):
                         )
                 return None
 
-            mark = next((m for m in _CHECK_MARKS if m in joined), "")
-            if not mark:
-                hit = re.search(r"获得\s*\d+\s*积分", joined)
-                mark = hit.group(0) if hit else ""
+            mark = _result_mark(joined)
             if not mark:
                 return None
             _log_result(context, joined, mark)
@@ -1853,8 +1935,9 @@ class AdventureRead(CustomRecognition):
             # 注意：**不能用 tasker.post_stop()** —— 从识别回调里停任务，pipeline
             # 会以 FAILED 结束，MFA 界面上就是「任务运行失败！」（实测 02:08:48）。
             mark = _result_mark(question)
-            if mark:
+            if mark or "结束冒险" in question:
                 _click_end_adventure(context, image)
+            if mark:
                 _log_result(context, question, mark)
             return None
 
@@ -1863,84 +1946,74 @@ class AdventureRead(CustomRecognition):
             # 题号优先由「事件属于哪个阶段、在该阶段排第几个」反推：
             # 点击落不到新题上时同一题会被再答一次，用决策次数推题号会一路偏高，
             # 之后每一题的价值评估都偏后一个阶段（实测代价很大）。
-            # 先确保题库索引建好：第 1 题时它还是空的，question_for_event 会
-            # 返回 None，事件也就登记不进 stage_seen（结算时上帝视角只算到 9 题）。
-            logic.ensure_exact_index(_events())
-            derived = logic.question_for_event(event, STATE.stage_seen)
+            events = _events()
+            if not STATE.stage_seen:
+                # “继续冒险” on a daily card passes through initialization too.
+                # Reuse this first readable question to handle a late/missing
+                # progress bar on the transition frame.
+                progress = _question_from_progress(image)
+                stage = events[event].get("stage")
+                if progress and logic.question_stage(progress) == stage:
+                    if progress != STATE.start_question:
+                        _log(f"继续冒险，从第 {progress + 1} 题开始。此前答题历史和积分未知。")
+                    STATE.start_question = progress
+            derived = _event_question(events, event)
             if derived is None:
                 derived = STATE.question  # 题库元信息不全时的兜底
             STATE.question = derived + 1
-            # 同一题刚点过、界面还没切走 → 只回报一个落在左上角黑边的空点击，不再决策。
-            # 上限见 _REPEAT_LIMIT：界面切换慢的时候靠它撑住，别提前重新决策。
             _key = (derived, event)
-            if _key == STATE.clicked_key and STATE.repeat_count < _REPEAT_LIMIT:
-                STATE.repeat_count += 1
-                # 静默跳过：不再逐次打日志（一题会刷十几条，把决策行冲掉）。
-                # 只在超过上限、真要重新点的时候留一行提示。
-                # 返回 None = 识别失败：节点不产生 Action.Succeeded，
-                # 也就不会触发 focus 把同一条内容再贴进面板（去重靠这里）。
-                return None
-            if _key != STATE.clicked_key:
-                STATE.clicked_key = _key
+            if _key == STATE.clicked_key and STATE.answer_detail is not None:
+                if STATE.repeat_count < _REPEAT_LIMIT:
+                    STATE.repeat_count += 1
+                    return None
+                # 只补发上一次选择，绝不能用已经加过收益的账本再决策或累计属性。
                 STATE.repeat_count = 0
+                return self._click_answer(context, boxes, STATE.answer_detail)
             # 开局（第 1 题）：先用「角色」锁死初始六维，再拉表 ——
             # 初值对了，归纳表才只展开这一局真正会走到的状态，不做无用功。
             attrs = _opening_attrs(context, image, attrs, derived)
+            if STATE.policy is not None:
+                if not all(name in attrs for name in logic.ATTRS):
+                    STATE.attrs = {}
+                    STATE.char_checked = False
+                    _log_once("rl_incomplete", "未读全六维属性，暂不选择，请保持属性面板可见。")
+                    return None
+                if not STATE.char_checked:
+                    STATE.character = _read_character(context, image)
+                    STATE.char_checked = True
+                vector = logic.character_attrs(STATE.character) or (attrs if derived == 0 else {})
+                STATE.character = next((name for name, values in logic.CHARACTERS.items() if values == vector), "")
+                if not STATE.character:
+                    _log_once("rl_no_role", "角色未能识别，强化学习仅使用已知六维和答题历史。")
             STATE.attrs = dict(attrs)
-            # 第 1 题这一刻的六维就是本局初值，上帝模式算最优解要用
             if not STATE.initial_attrs:
                 STATE.initial_attrs = dict(attrs)
-            # 交给本地扩展钩子（如有）：由它决定是否提供一份「后续题目预知」，
-            # 并自行承担校验责任。没有钩子就是空列表，走按阶段策略。
-            seq: List[str] = []
-            if event and _hook is not None:
-                try:
-                    seq = _hook.observe(event, derived) or []
-                except Exception as exc:          # noqa: BLE001
-                    _log(f"本地扩展模块出错（{exc}），按阶段策略走")
-                    seq = []
-            # 传入题号，走精确后向归纳（按阶段 + 阶段内不放回）。
-            # 归纳表按角色常驻：接入不放回后单角色就要 85~149 万状态，
-            # 7 个角色装不下，所以换角色时才清表（同一角色连续多局复用）。
-            if logic.maybe_reset_exact_memo(STATE.character):
-                _log(f"换角色（{STATE.character}），归纳表已重置")
-            _t0 = time.time()
-            decision = logic.choose(
-                _events(),
-                event,
-                attrs,
-                question=derived,
-                answered=STATE.stage_seen,
-                seq=seq or None,
-            )
-            _cost = time.time() - _t0
+            _t0 = time.perf_counter()
+            decision = _select_answer(events, event, attrs, derived)
+            _cost = time.perf_counter() - _t0
             STATE.table_cost = _cost
             STATE.attrs = _apply(attrs, decision.gains)
-            if derived == 0 and not STATE.strategy_logged:
+            if not STATE.strategy_logged:
                 STATE.strategy_logged = True
-                states, _nodes = logic.exact_stats()
-                _log(
-                    f"开局：角色={STATE.character or '未识别'}"
-                    f"｜第 1 题={event}｜初值={' '.join(f'{k}{v}' for k, v in attrs.items())}"
-                )
-                _log(
-                    f"本局策略：{_plan_label(decision)}"
-                    f"（拉表耗时 {_cost:.1f}s，归纳表 {states:,} 状态，"
-                    f"EXACT_ENABLED={logic.EXACT_ENABLED}）"
-                )
+                info = (f"推理 {_cost * 1000:.2f} ms" if STATE.policy is not None else
+                        f"决策 {_cost:.2f} s，归纳表 {logic.exact_stats()[0]:,} 状态")
+                _log(f"开局：角色={STATE.character or '未识别'}｜第 {derived + 1} 题={event}"
+                     f"｜初值={' '.join(f'{k}{v}' for k, v in attrs.items())}")
+                _log(f"本局策略：{_plan_label(decision)}（{info}）")
             _log(f"{decision.describe()}｜题干：{question}")
             # 本题得分：题库 `_meta.stages` 的固定值（成功 6/6/9/12/19，
             # 失败 3/3/4/6/9）。用题号索引的字典存，重复点击同一题不会重复计分。
             gained = logic.question_score(derived, decision.will_succeed)
             STATE.score_by_q[derived] = gained
             total = STATE.total_score()
+            scope = "接管后累计" if STATE.start_question else "累计"
             # brief 是一行中文摘要：detail 的结构化字段在 maafw.log 里
             # 是一坨 JSON，加一行才好读（面板展示走 focus，不走这里）。
             detail = {
                 "brief": (
                     f"第{derived + 1}题 {event} → 第{decision.index + 1}项「{decision.text}」"
                     f"（{'必定成功' if decision.will_succeed else '必然失败'}，"
-                    f"+{gained} 分，累计 {total} 分）"
+                    f"+{gained} 分，{scope} {total} 分）"
                     f"｜{decision.reason}"
                 ),
                 "event": event,
@@ -1960,7 +2033,7 @@ class AdventureRead(CustomRecognition):
             )
             # 本地扩展钩子（如有）提供的额外一行，贴到面板上
             _order = ""
-            if _hook is not None:
+            if STATE.policy is None and _hook is not None:
                 try:
                     _order = _hook.panel_text(derived)
                 except Exception:             # noqa: BLE001
@@ -1969,13 +2042,13 @@ class AdventureRead(CustomRecognition):
                 f"**第 {derived + 1} 题** {event} → 第 {decision.index + 1} 项"
                 f"「{decision.text}」\n\n"
                 f"{'必定成功' if decision.will_succeed else '必然失败'}"
-                f"　+{gained} 分　累计 {total} 分\n\n"
+                f"　+{gained} 分　{scope} {total} 分\n\n"
                 f"六维　{'　'.join(f'{k} {v}' for k, v in STATE.attrs.items())}"
                 + (f"　（本题 {_delta}）" if _delta else "")
                 + _order
             )
-            index = decision.index
-            STATE.clicked_key = (derived, event)
+            STATE.answer_detail = detail
+            STATE.clicked_key = _key
             STATE.repeat_count = 0
             STATE.last_progress_ts = time.monotonic()
             STATE.idle_warned = False
@@ -1986,7 +2059,11 @@ class AdventureRead(CustomRecognition):
             _log("未知事件：已记录题干与选项，但为安全起见不做任何点击")
             return None
 
-        box = boxes[index]
+        return self._click_answer(context, boxes, detail)
+
+    @staticmethod
+    def _click_answer(context, boxes, detail):
+        box = boxes[detail["option"] - 1]
         # 先自己点一次，pipeline 的 Click 随后还会点一次：
         # 第 1 题（刚进答题界面）和转场后的那一题，游戏常把第一次点击吞掉，
         # 只点一次就会「跳过 8 次 → 重新决策 → 又贴一条面板」。

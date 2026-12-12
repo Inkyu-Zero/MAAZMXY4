@@ -15,13 +15,14 @@ import os
 import subprocess
 import sys
 import time
-from threading import Thread
+from threading import Lock, Thread
 from pathlib import Path
 
 from maa.agent.agent_server import AgentServer
 from maa.context import Context
 from maa.custom_action import CustomAction
 from window_geometry import controller_hwnd
+from rolling_log import append_log
 
 _HERE = Path(__file__).resolve().parent
 _VOYAGE_DIR = _HERE / "voyage"
@@ -78,18 +79,41 @@ _LOG_FILE = _HERE.parent / "debug" / "voyage.log"
 _SESSION_LOG = _LOG_FILE.with_name(f"voyage_{time.strftime('%Y%m%d_%H%M%S')}_{os.getpid()}.log")
 
 
+def _append_lines(lines):
+    for path, stamped in ((_LOG_FILE, False), (_SESSION_LOG, True)):
+        text = "".join((f"[{stamp}] " if stamped else "") + message + os.linesep for stamp, message in lines)
+        try:
+            append_log(path, text)
+        except (OSError, ValueError):
+            continue
+
+
 def _log(msg: str) -> None:
     _safe_print("[航海] " + msg)
-    try:
-        _LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
-    except OSError:
-        return
-    for path, text in ((_LOG_FILE, msg), (_SESSION_LOG, f"[{time.strftime('%H:%M:%S')}] {msg}")):
-        try:
-            with path.open("a", encoding="utf-8") as stream:
-                stream.write(text + "\n")
-        except OSError:
-            continue
+    _append_lines([(time.strftime("%H:%M:%S"), msg)])
+
+
+class _VoyageOutput:
+    """UI lines are immediate. Flush files from the existing 250 ms process loop."""
+    def __init__(self):
+        self.lock = Lock()
+        self.lines = []
+
+    def write(self, message):
+        _safe_print("[航海] " + message)
+        with self.lock:
+            self.lines.append((time.strftime("%H:%M:%S"), message))
+            if len(self.lines) >= 32:
+                self._drain()
+
+    def _drain(self):
+        if self.lines:
+            _append_lines(self.lines)
+            self.lines.clear()
+
+    def flush(self):
+        with self.lock:
+            self._drain()
 
 
 def _window_pid(hwnd):
@@ -148,15 +172,18 @@ class VoyageRun(CustomAction):
             env=env,
         )
 
+        output = _VoyageOutput()
+
         def read_output():
             with proc.stdout as stream:
                 for line in stream:
-                    _log(line.rstrip())
+                    output.write(line.rstrip())
 
         reader = Thread(target=read_output, daemon=True)
         reader.start()
         try:
             while proc.poll() is None:
+                output.flush()
                 if context.tasker.stopping:
                     _log("收到停止请求，结束航海")
                     return False
@@ -164,12 +191,13 @@ class VoyageRun(CustomAction):
                     proc.wait(timeout=0.25)
                 except subprocess.TimeoutExpired:
                     continue
-            if proc.returncode:
-                _log(f"航海子进程失败，退出码 {proc.returncode}。请查看上方错误及航海日志。")
-            return proc.returncode == 0 and not context.tasker.stopping
         finally:
             if proc.poll() is None:
                 proc.kill()
             proc.wait()
-            reader.join()
             _clear_keys(hwnd, pid)
+            reader.join()
+            output.flush()
+        if proc.returncode:
+            _log(f"航海子进程失败，退出码 {proc.returncode}。请查看上方错误及航海日志。")
+        return proc.returncode == 0 and not context.tasker.stopping

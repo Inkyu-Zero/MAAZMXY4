@@ -230,6 +230,21 @@ class RecordingStoreTests(unittest.TestCase):
         store.set_file_bindings(self.library,'默认战斗.json',{'second':'pipeline'},self.revision(),token)
         self.assertEqual(read_task_bindings(self.library),{'keep-other':'其他.json','second':'默认战斗.json'})
 
+    def test_binding_dialog_preserves_unknown_tasks_and_rejects_stale_catalog(self):
+        store.ensure_default_recordings(self.root)
+        bind_task_recording(self.library, 'external-task', '默认战斗.json', expected_revision=self.revision())
+        _, revision = store.binding_snapshot(self.library)
+        service = StudioService(self.root)
+        try:
+            ids = [task['id'] for task in service.dispatch('list', {})['tasks']]
+            request = dict(file='默认战斗.json', revision=self.revision(), binding_revision=revision, tasks={})
+            with self.assertRaisesRegex(ValueError, '任务列表已变化'):
+                service.dispatch('set_file_bindings', dict(request, catalog_ids=['wrong']))
+            service.dispatch('set_file_bindings', dict(request, catalog_ids=ids))
+            self.assertEqual(read_task_bindings(self.library), {'external-task': '默认战斗.json'})
+        finally:
+            service.close()
+
     def test_stale_binding_dialog_cannot_overwrite_another_window(self):
         store.ensure_default_recordings(self.root)
         _, token=store.binding_snapshot(self.library)

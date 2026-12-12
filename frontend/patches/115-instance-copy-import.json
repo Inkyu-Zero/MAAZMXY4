@@ -1,0 +1,25 @@
+{
+  "path": "MFAAvalonia/Views/UserControls/InstanceTabBar.axaml.cs",
+  "steps": [
+    {
+      "description": "Do not build an instance from stale or unsaved queue state.",
+      "find": "        var sourceVm = sourceTab.TaskQueueViewModel;\n        if (sourceVm != null)\n        {\n            sourceTab.Processor.InstanceConfiguration.SetValue(\n                Configuration.ConfigurationKeys.TaskItems,\n                sourceVm.TaskItemViewModels\n                    .Where(m => !m.IsResourceOptionItem)\n                    .Select(model => model.InterfaceItem)\n                    .ToList());\n        }\n\n        var newId = MaaProcessorManager.CreateInstanceId();\n        sourceTab.Processor.InstanceConfiguration.CopyToNewInstance(newId);\n        new InstanceConfiguration(newId).RemoveValue(Configuration.ConfigurationKeys.InstancePresetKey);\n\n",
+      "replace": "        if (sourceTab.TaskQueueViewModel?.SaveQueueChanges(includeOptions: true) == false) return;\n        var newId = MaaProcessorManager.CreateInstanceId();\n        if (!sourceTab.Processor.InstanceConfiguration.TryCopyToNewInstance(newId, out var copyError))\n        {\n            ToastHelper.Warn(\"未复制实例\", copyError);\n            return;\n        }\n\n"
+    },
+    {
+      "description": "Keep import payload and preset removal in the same operation. Do not roll back a name collision.",
+      "find": "            createdInstanceId = newId;\n            templateTab?.TaskQueueViewModel.PersistConfigurationState();\n            templateTab?.Processor.InstanceConfiguration.CopyToNewInstance(newId);\n\n            var config = new InstanceConfiguration(newId);\n            config.SetValues(new Dictionary<string, object>\n            {\n                [ConfigurationKeys.CurrentController] = payload.ControllerType ?? MaaControllerTypes.Adb.ToString(),\n                [ConfigurationKeys.CurrentControllerName] = payload.ControllerName ?? string.Empty,\n                [ConfigurationKeys.Resource] = payload.ResourceName ?? string.Empty,\n                [ConfigurationKeys.TaskItems] = filteredTasks,\n                [ConfigurationKeys.CurrentTasks] = currentTasks.Distinct().ToList(),\n                [ConfigurationKeys.GlobalOptionItems] = payload.GlobalOptions ?? [],\n                [ConfigurationKeys.ControllerOptionItems] = payload.ControllerOptions ?? [],\n                [ConfigurationKeys.ResourceOptionItems] = payload.ResourceOptions ?? []\n            });\n            config.RemoveValue(ConfigurationKeys.InstancePresetKey);\n\n",
+      "replace": "            templateTab?.TaskQueueViewModel.PersistConfigurationState();\n            var fields = templateTab?.Processor.InstanceConfiguration.CopyFields() ?? new Dictionary<string, object>();\n            var importedValues = new Dictionary<string, object>\n            {\n                [ConfigurationKeys.CurrentController] = payload.ControllerType ?? MaaControllerTypes.Adb.ToString(),\n                [ConfigurationKeys.CurrentControllerName] = payload.ControllerName ?? string.Empty,\n                [ConfigurationKeys.Resource] = payload.ResourceName ?? string.Empty,\n                [ConfigurationKeys.TaskItems] = filteredTasks,\n                [ConfigurationKeys.CurrentTasks] = currentTasks.Distinct().ToList(),\n                [ConfigurationKeys.GlobalOptionItems] = payload.GlobalOptions ?? [],\n                [ConfigurationKeys.ControllerOptionItems] = payload.ControllerOptions ?? [],\n                [ConfigurationKeys.ResourceOptionItems] = payload.ResourceOptions ?? []\n            };\n            foreach (var pair in importedValues) fields[pair.Key] = pair.Value;\n            fields.Remove(ConfigurationKeys.InstancePresetKey);\n            var config = new InstanceConfiguration(newId);\n            if (!config.TrySave(fields, out var error, createOnly: true)) throw new IOException(error);\n            createdInstanceId = (newId, config);\n\n"
+    },
+    {
+      "description": "Remember the revision created by this import, not just a filename.",
+      "find": "        string? createdInstanceId = null;",
+      "replace": "        (string Id, InstanceConfiguration Owner)? createdInstanceId = null;"
+    },
+    {
+      "description": "Do not delete a newly replaced instance when a later import step fails.",
+      "find": "    private static void RollbackImportedInstance(string? instanceId)\n    {\n        if (string.IsNullOrWhiteSpace(instanceId)) return;\n        if (!MaaProcessorManager.Instance.RemoveInstance(instanceId))\n            new InstanceConfiguration(instanceId).DeleteConfigFile();\n    }\n\n",
+      "replace": "    private static void RollbackImportedInstance((string Id, InstanceConfiguration Owner)? created)\n    {\n        if (created is not { } instance) return;\n        if (!MaaProcessorManager.Instance.RemoveInstance(instance.Id)) instance.Owner.TryDeleteConfigFile();\n    }\n\n"
+    }
+  ]
+}

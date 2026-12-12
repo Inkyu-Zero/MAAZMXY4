@@ -12,7 +12,7 @@ runtime = load_runtime()
 
 class FastEntryTests(unittest.TestCase):
     def enter(self, *, ignored=0, loading=0, cancel=False, recognition_costs=None,
-              click_trace=None, cancel_after=1, blocked=False, stop_during_loading=False):
+              click_trace=None, cancel_after=1, blocked=False, stop_during_loading=False, load_seconds=None):
         ctx = Context(); ctx.tasker.controller.info = {}
         clock = [0.0]; calls = []; images = []; clicks = [] if click_trace is None else click_trace
         state = dict(parameters=dict(navigation=dict(kind='stage',target_node='Target'),
@@ -20,7 +20,7 @@ class FastEntryTests(unittest.TestCase):
         current = ['map']; remaining = [loading]
         def capture():
             if current[0] == 'loading':
-                if remaining[0] == 0: current[0] = 'stage'
+                if (clock[0] >= load_seconds if load_seconds is not None else remaining[0] == 0): current[0] = 'stage'
                 else: remaining[0] -= 1
             image = (len(images)+1, current[0]); images.append(image); return image
         def recognize(name, image):
@@ -35,7 +35,7 @@ class FastEntryTests(unittest.TestCase):
                 (name == 'Nav_BlockedDialog' and blocked), box=(image[0]*10,100,10,10))
         def action(name, box):
             self.assertEqual(name,'Target'); clicks.append((clock[0],box))
-            if len(clicks)>ignored: current[0]='loading' if loading else 'stage'
+            if len(clicks)>ignored: current[0]='loading' if loading or load_seconds is not None else 'stage'
             clock[0] += .5  # existing game transition delay; no extra hover wait
             return SimpleNamespace(success=True)
         ctx.run_recognition=recognize;ctx.run_action=action
@@ -68,6 +68,28 @@ class FastEntryTests(unittest.TestCase):
         self.assertTrue(result)
         self.assertGreater(elapsed,120)
         self.assertEqual(len(clicks),1)
+
+    def test_early_loader_limits_ocr_and_capture_rate_without_replaying_input(self):
+        result, elapsed, clicks, calls, images = self.enter(load_seconds=12.5)
+        self.assertTrue(result)
+        self.assertEqual(len(clicks), 1)
+        self.assertLessEqual(elapsed, 13.5)
+        self.assertLess(len(images), 21)
+        self.assertLess(len(calls), 140)
+        self.assertEqual(next(image[0] for name, image in calls if name == 'Nav_StageLoading'), 4)
+
+    def test_slow_frames_share_the_polling_interval_and_ocr_is_throttled(self):
+        for seconds in [1, 4, 8, 17, 40]:
+            with self.subTest(seconds=seconds):
+                ok, elapsed, clicks, calls, frames = self.enter(
+                    load_seconds=seconds, recognition_costs={"Scene": .12})
+                self.assertTrue(ok)
+                self.assertEqual(len(clicks), 1)
+                self.assertLess(elapsed - seconds, 1.15)
+                probes = [n for n, _ in calls if n == "Nav_StageLoading"]
+                self.assertLessEqual(len(probes), seconds/2 + 1)
+                if seconds >= 8:
+                    self.assertLess(len(probes), len(frames)/2)
 
     def test_long_visible_loading_can_be_stopped(self):
         result,_,clicks,_,_=self.enter(loading=1000,stop_during_loading=True)

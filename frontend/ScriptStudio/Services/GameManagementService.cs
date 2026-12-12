@@ -45,6 +45,8 @@ public sealed class GameManagementService : IDisposable
     public static GameManagementService For(MaaProcessor processor) => Instances.GetValue(processor, p => new(p));
     public static bool IsReconnecting(MaaProcessor processor) => Instances.TryGetValue(processor, out var service)
         && Volatile.Read(ref service._reconnecting) != 0;
+    public static bool HasRecoveryPolicy(MaaProcessor processor) =>
+        Instances.TryGetValue(processor, out var service) && (service.Options.Enabled || service.IsArmed);
     public static bool HasArmedSession(MaaProcessor processor) => Instances.TryGetValue(processor, out var service) && service.IsArmed;
     public static void RefreshRecoveredTarget(MaaProcessor processor)
     {
@@ -138,7 +140,7 @@ public sealed class GameManagementService : IDisposable
                 throw new InvalidOperationException("请先停止当前任务或等待盒子操作完成，再修改游戏管理设置。");
             options = options.WithBundledDefault(AppContext.BaseDirectory);
             options.Validate();
-            _processor.InstanceConfiguration.SetValue(SettingsKey, JsonSerializer.Serialize(options));
+            _processor.InstanceConfiguration.SetValueChecked(SettingsKey, JsonSerializer.Serialize(options));
             Options = options;
             _invalidSettings = false;
             lock (_sync) { _schedule.Reset(); _identity = null; _verifiedTarget = null; _manualRestart = false; _attentionRequired = null; }
@@ -371,7 +373,8 @@ public sealed class GameManagementService : IDisposable
         var confirmed = false;
         try
         {
-            Log("答题任务只在确认整局结算后维护；异常中断不会重启或重新开局。");
+            TaskRunReporter.UseManagedCounts(_processor);
+            Log("答题任务只在确认整局结算后维护。异常中断不会重启或重新开局。");
             var run = Guid.NewGuid().ToString();
             var path = Path.Combine(AppPaths.DataRoot, "debug", "task-runs", run + ".json");
             var pipeline = TaskRecoveryPolicy.MergePipelineOverrides(overrides);
@@ -407,11 +410,15 @@ public sealed class GameManagementService : IDisposable
                 || checkpoint["status"]?.GetValue<string>() != "success"
                 || checkpoint["reason"]?.GetValue<string>() != "adventure_finished")
             {
-                Log("未确认答题整局结算，已保留日志并停止；不会重启或消耗新的冒险次数。");
+                var cause = checkpoint != null && TaskRecoveryPolicy.CheckpointBelongsTo(checkpoint, run, _processor.InstanceId)
+                    && checkpoint["reason"] is JsonValue reason && reason.TryGetValue<string>(out var code)
+                    && code is "adventure_stalled" or "adventure_policy_unavailable" ? code : "task_failed";
+                Log($"未确认答题整局结算，已停止，不会自动重新开局。{TaskRunReporter.Failure(_processor, cause)} {TaskAttempt.ScreenshotHint}");
                 return MaaJobStatus.Failed;
             }
             bool pending;
             lock (_sync) pending = _schedule.PendingReason != null || _manualRestart;
+            TaskRunReporter.Update(_processor, state => state with { Confirmed = state.Confirmed + 1, Phase = "settled", Cause = "" });
             if (pending) await OperateAsync("restart", true, token, execute);
             confirmed = true;
             return MaaJobStatus.Succeeded;
@@ -441,6 +448,7 @@ public sealed class GameManagementService : IDisposable
         var completedNormally = false;
         try
         {
+            TaskRunReporter.UseManagedCounts(_processor);
             var prepared = TaskScriptPlan.PrepareManaged(plan, originalEntry, overrides, Options);
             var (entry, pipeline, preparedProfile, limit) = prepared;
             profile = preparedProfile;
@@ -464,6 +472,7 @@ public sealed class GameManagementService : IDisposable
                     return status;
                 }
                 WriteProgress(run, plan, completed + 1, limit, "confirmed");
+                TaskRunReporter.Update(_processor, state => state with { Confirmed = state.Confirmed + 1, Phase = "confirmed", Cause = "" });
                 Log($"本任务已确认 {completed + 1}/{(limit == long.MaxValue ? "持续运行" : limit)} 轮。");
                 try { Arm(); }
                 catch (ArgumentException) when (completed + 1 == limit || Options.RestartOnFailure)

@@ -19,7 +19,14 @@ public sealed partial class ScriptStudioView
 
     private async Task<bool> SaveDocumentAsync(bool saveAs)
     {
-        if (_vm.Document == null) return false;
+        if (_vm.Document == null || _saving) return false;
+        _saving = true;
+        try { return await CommitDocumentAsync(saveAs); }
+        finally { _saving = false; }
+    }
+
+    private async Task<bool> CommitDocumentAsync(bool saveAs)
+    {
         await ApplyPendingEditsAsync();
         string? filename = null;
         if (_vm.File == null || saveAs)
@@ -30,8 +37,17 @@ public sealed partial class ScriptStudioView
             filename = name + ".json";
             await _vm.ChangeAsync("rename", new JsonObject { ["name"] = name });
         }
+        var originalFile = _vm.File;
         await _vm.ChangeAsync("save", filename == null ? null : new JsonObject { ["file"] = filename });
-        await RefreshLibraryAsync(); _status.Text = "已保存“" + _vm.Name + "”。任务下轮会读取保存后的版本。";
+        try
+        {
+            if (!UpdateSavedRow(originalFile)) await RefreshLibraryAsync();
+            _status.Text = "已保存“" + _vm.Name + "”。任务下轮会读取保存后的版本。";
+        }
+        catch (Exception error)
+        {
+            _status.Text = "脚本已保存，列表未能更新。请刷新脚本库。" + error.Message;
+        }
         return true;
     }
 

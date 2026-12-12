@@ -1,0 +1,6 @@
+{
+  "description": "95-reset-screencap-session",
+  "path": "MFAAvalonia/Extensions/MaaFW/MaaProcessor.cs",
+  "find": "            var task = MaaTasker?.Controller?.LinkStart();",
+  "replace": "            MFAAvalonia.Services.ScreencapBenchmark.Invalidate(this);\n            var task = MaaTasker?.Controller?.LinkStart();"
+}

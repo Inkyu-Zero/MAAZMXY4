@@ -5,6 +5,7 @@
   2. 按键：win32api.keybd_event 是全局键、窗口不在前台就打空 → 换成 PostMessage
 另外在 get_next_direction / get_shot_place_direction 外面包了一层打印（只打印，不改返回值）。
 """
+import os
 import sys
 import time
 
@@ -34,6 +35,7 @@ def _bound_window():
 
 
 def _post(msg, key, flags):
+    _frame_cache["room"] = None
     return win32gui.PostMessage(_bound_window(), msg, key, flags)
 
 
@@ -52,7 +54,8 @@ W, H = BOX[2] - BOX[0], BOX[3] - BOX[1]
 _MAP_L, _MAP_R, _MAP_U, _MAP_D = 0.066, 0.95, 0.105, 0.88
 
 
-_frame_cache = {"bgr": None, "t": 0.0}
+_frame_cache = {"bgr": None, "room": None}
+_DUMP_ROOMS = os.environ.get("MAAZMXY4_VOYAGE_ROOM_IMAGES") == "1"
 
 
 _PROF = {"cap": 0.0, "det": 0.0, "upd": 0.0, "dec": 0.0, "n": 0, "gwu": 0.0, "vp": 0.0}
@@ -82,7 +85,7 @@ def _capture(box=None):
     # 顺手缓存一帧 BGR：门检测和白块同步都从这里拿，
     # 别再自己截图 —— 一次 PrintWindow 要 40~500ms，多截一次就把主循环拖死。
     _frame_cache["bgr"] = img
-    _frame_cache["t"] = time.time()
+    _frame_cache["room"] = img  # 只在本次 GameWindow.update 内有效
     return cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
 
 
@@ -1238,7 +1241,9 @@ def _verify_map_index(v, tag="", img=None, level=None):
     if lvl > 3:
         return
     try:
-        grid = _rock_grid(img if img is not None else _grab_bgr())
+        if img is None:
+            img = _grab_bgr()
+        grid = _rock_grid(img)
     except Exception as exc:
         print("[地图] 房间校验取帧失败 %s" % exc, flush=True)
         return
@@ -1256,7 +1261,7 @@ def _verify_map_index(v, tag="", img=None, level=None):
     _tie = [k for s, k in scores if s >= best_iou - 0.02]
     if len(_tie) > 1:
         try:
-            _g2 = _MM.read_grid(_grab_bgr())
+            _g2 = _MM.read_grid(img)
         except Exception:
             _g2 = None
         if _g2:
@@ -1662,12 +1667,23 @@ def _scene_ready(now, why):
         lvl, _ = _SCENE["want"]
         _SCENE["want"] = None
         try:
-            img = _zg.grab(_bound_window(), W, H)
-            cv2.imwrite("debug/real/level_%d.png" % lvl, img)
-            print("[场景] 已存 debug/real/level_%d.png" % lvl, flush=True)
+            _bound_window()
+            img = _frame_cache["room"]
+            if img is None and (_DUMP_ROOMS or not _MM_DECIDED.get("ok")):
+                img = _grab_bgr()
             _verify_map_index(v, "换关", img=img, level=lvl)
         except Exception as exc:
-            print("[场景] 新房间抓帧失败 %s" % exc, flush=True)
+            print("[场景] 新房间核对失败 %s" % exc, flush=True)
+            return
+        if _DUMP_ROOMS and img is not None:
+            try:
+                path = Path("debug/real") / f"level_{lvl}.png"
+                path.parent.mkdir(parents=True, exist_ok=True)
+                ok, png = cv2.imencode(".png", img)
+                if ok:
+                    png.tofile(str(path))
+            except (OSError, cv2.error) as exc:
+                print("[场景] 无法保存诊断图 %s" % exc, flush=True)
 
 
 def _patched_filter_player(self, det):
@@ -1690,9 +1706,11 @@ _orig_gw_update = GW.GameWindow.update
 
 def _timed_gw_update(self):
     _t = time.perf_counter()
+    _frame_cache["room"] = None
     try:
         return _orig_gw_update(self)
     finally:
+        _frame_cache["room"] = None
         _PROF["gwu"] += time.perf_counter() - _t
 
 

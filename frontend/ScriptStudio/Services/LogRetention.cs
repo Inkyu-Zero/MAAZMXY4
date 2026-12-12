@@ -23,6 +23,8 @@ public sealed class LogRetention : IDisposable
     private static int _enabled = 1;
     public static bool Enabled => Volatile.Read(ref _enabled) != 0;
     public static event Action? SettingChanged;
+    public static event Action? UsageChanged;
+    public static Status? CurrentUsage => Volatile.Read(ref _current)?.Snapshot;
     private readonly LogCleanup _files;
     private readonly long _limit;
     private readonly ConcurrentDictionary<string, byte> _dirty = new(StringComparer.OrdinalIgnoreCase);
@@ -190,6 +192,7 @@ public sealed class LogRetention : IDisposable
                 { error = exception.Message; retry = false; }
                 Volatile.Write(ref _status, new Status(_bytes, _index.Count, _scans, _reads,
                     Interlocked.Read(ref _notifications), _deleted, error));
+                if (ReferenceEquals(this, Volatile.Read(ref _current))) UsageChanged?.Invoke();
             }
         }
         catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }

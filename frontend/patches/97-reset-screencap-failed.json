@@ -1,0 +1,6 @@
+{
+  "description": "97-reset-screencap-failed",
+  "path": "MFAAvalonia/Extensions/MaaFW/MaaProcessor.cs",
+  "find": "            ++_screencapFailedCount;",
+  "replace": "            MFAAvalonia.Services.ScreencapBenchmark.Invalidate(this);\n            ++_screencapFailedCount;"
+}

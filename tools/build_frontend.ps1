@@ -147,13 +147,31 @@ try {
 for ($patchIndex = 0; $patchIndex -lt $patchPaths.Count; $patchIndex++) {
     $patch = $patchDefinitions[$patchIndex]
     $relative = $patch.path.Replace('\', '/')
-    $find = $patch.find.Replace("`r`n", "`n")
-    $replacement = $patch.replace.Replace("`r`n", "`n")
-    $text = $preparedTargets[$relative]
-    if ([string]::IsNullOrEmpty($find) -or [regex]::Matches($text, [regex]::Escape($find)).Count -ne 1) {
-        throw "Patch anchor is absent or ambiguous in the verified source: $($patchPaths[$patchIndex]) ($relative). The pinned source must match exactly."
+    # A group owns exactly one target. Original single replacements remain valid.
+    $steps = @($patch)
+    if ($patch.PSObject.Properties['steps']) {
+        if ($patch.PSObject.Properties['find'] -or $patch.PSObject.Properties['replace'] -or
+            $patch.steps -isnot [array] -or $patch.steps.Count -eq 0) {
+            throw "Invalid patch group: $($patchPaths[$patchIndex])"
+        }
+        $steps = $patch.steps
     }
-    $preparedTargets[$relative] = $text.Replace($find, $replacement)
+    $text = $preparedTargets[$relative]
+    for ($index = 0; $index -lt $steps.Count; $index++) {
+        $step = $steps[$index]
+        $location = "$($patchPaths[$patchIndex]) step $($index + 1) ($relative)"
+        if (-not $step -or -not $step.PSObject.Properties['find'] -or -not $step.PSObject.Properties['replace'] -or
+            $step.find -isnot [string] -or $step.find.Length -eq 0 -or $step.replace -isnot [string]) {
+            throw "Invalid patch replacement: $location"
+        }
+        $find = $step.find.Replace("`r`n", "`n")
+        $at = $text.IndexOf($find, [StringComparison]::Ordinal)
+        if ($at -lt 0 -or $text.IndexOf($find, $at + 1, [StringComparison]::Ordinal) -ge 0) {
+            throw "Patch anchor is absent or ambiguous in the verified source: $location. The pinned source must match exactly."
+        }
+        $text = $text.Replace($find, $step.replace.Replace("`r`n", "`n"))
+    }
+    $preparedTargets[$relative] = $text
 }
 $preparedHashes = [ordered]@{}
 foreach ($relative in $targetNames) {
@@ -252,6 +270,8 @@ if (-not (Test-Path -LiteralPath (Join-Path $outputRoot 'MFAAvalonia.exe'))) {
     throw "Publish finished without the expected frontend executable: $outputRoot"
 }
 
+# The pinned native loader probes this directory on startup, even with no plugins.
+[void][IO.Directory]::CreateDirectory((Join-Path $outputRoot 'runtimes/win-x64/native/plugins'))
 Copy-Item -LiteralPath (Join-Path $sourceRoot 'LICENSE') -Destination (Join-Path $outputRoot 'LICENSE-MFAAvalonia.txt') -Force
 $sourceHashes = [ordered]@{}
 $sourceFiles = @('frontend/upstream.json', 'tools/build_frontend.ps1') + @($manifest.patches)

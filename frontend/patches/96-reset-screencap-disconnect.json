@@ -1,0 +1,6 @@
+{
+  "description": "96-reset-screencap-disconnect",
+  "path": "MFAAvalonia/Extensions/MaaFW/MaaProcessor.cs",
+  "find": "            if (ViewModel?.IsConnected == true && MaaTasker?.Controller?.IsConnected != true)",
+  "replace": "            MFAAvalonia.Services.ScreencapBenchmark.Invalidate(this);\n            if (ViewModel?.IsConnected == true && MaaTasker?.Controller?.IsConnected != true)"
+}
