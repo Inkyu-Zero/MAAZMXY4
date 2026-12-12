@@ -309,6 +309,37 @@ class CaptureTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "切回"):
             self.session.resume()
 
+    def test_recording_rounding_uses_current_client_and_fixed_base(self):
+        self.begin()
+        self.windows.info.update(width=1208, height=754, x=40, y=60)
+        self.flush()
+        self.assertEqual(self.session.snapshot()['state'], 'recording')
+        self.hooks.mouse(644, 437)
+        self.hooks.mouse(644, 437, pressed=False)
+        self.flush()
+        data = self.session.stop()
+        self.assertEqual(data['base'], [1152, 720])
+        self.assertEqual([(e['op'], e['x'], e['y']) for e in data['actions']],
+                         [('down', 576, 360), ('up', 576, 360)])
+
+    def test_recording_drift_or_distortion_stops_against_starting_size(self):
+        # The first case exceeds only the physical budget, the second only the layout budget.
+        for size in ((1209, 754), (1200, 744)):
+            with self.subTest(size=size):
+                self.windows.info.update(width=1200, height=750)
+                self.begin()
+                self.windows.info.update(width=1208, height=754)
+                self.flush()
+                self.assertEqual(self.session.snapshot()['state'], 'recording')
+                self.hooks.key(65)
+                self.flush()
+                self.windows.info.update(width=size[0], height=size[1])
+                self.flush()
+                data = self.session.stop()
+                self.assertEqual(self.session.snapshot()['state'], 'failed')
+                self.assertIn('尺寸已改变', self.session.snapshot()['error'])
+                self.assertEqual([e['op'] for e in data['actions']], ['keydown', 'keyup'])
+
     def test_window_identity_size_and_closure_stop_without_retargeting(self):
         for field, value in (("pid", 18), ("class_name", "Other"), ("width", 1210)):
             with self.subTest(field=field):

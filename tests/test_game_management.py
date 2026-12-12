@@ -285,6 +285,107 @@ class AdventureBoundaryTests(unittest.TestCase):
         params=dict(management_checkpoint=dict(run_id=run,instance_id='test',status_path=str(self.path)))
         self.assertTrue(self.adventure.AdventureInit().run(None,SimpleNamespace(custom_action_param=json.dumps(params))))
 
+    def test_rl_takeover_uses_instance_settings_and_resets_to_dp_without_them(self):
+        module = self.adventure
+        self.assertIsNone(module.STATE.policy)
+        options = {'strategy': 'rl', 'management_checkpoint': {
+            'instance_id': 'test', 'run_id': self.path.stem, 'status_path': str(self.path)}}
+        node = {'action': {'param': {'custom_action_param': json.dumps(options)}}}
+        context = Mock()
+        context.get_node_data.return_value = node
+        with patch.object(module, '_question_from_progress', return_value=4), \
+                patch.object(module.logic, 'choose', side_effect=AssertionError('不能改用 DP')), \
+                patch.object(module.logic, 'save_exact_cache', side_effect=AssertionError('不应写 DP 表')):
+            self.assertTrue(module.AdventureTakeover().run(context, SimpleNamespace(image=None)))
+            events = module._events()
+            for name, number in [('四头虫',4), ('四头虫',4), ('老者打坐',5), ('幻境阁',6)]:
+                self.assertEqual(module._event_question(events, name), number)
+                self.assertEqual(module._select_answer(events, name,
+                    module.logic.CHARACTERS['小唐'], number).plan, 'rl')
+            module._log_result(context, '冒险成功', '冒险成功')
+            self.assertEqual(json.loads(self.path.read_bytes())['reason'], 'adventure_finished')
+        self.assertTrue(module.AdventureInit().run(None, SimpleNamespace(custom_action_param='{}')))
+        self.assertIsNone(module.STATE.policy)
+        self.assertIsNone(module.STATE.management_checkpoint)
+        self.assertEqual(module.STATE.stage_seen, {})
+
+    def test_adventure_late_takeover_is_eligible_for_existing_result_node(self):
+        a = self.adventure
+        # A resumed user completes only six questions in this process.
+        a.STATE.start_question = 4
+        a.STATE.question = 10
+        a.STATE.stage_seen = {3: ["登山黑影", "老者打坐"], 4: ["螺旋地狱", "幻境阁", "哮天犬"], 5: ["火之祖巫"]}
+        with patch.object(a, "_ocr_detail", return_value=object()) as ocr, \
+                patch.object(a, "_texts_and_boxes", return_value=[("获得 81 积分", [1,2,3,4])]), \
+                patch.object(a, "CustomRecognition", SimpleNamespace(AnalyzeResult=lambda **kwargs: kwargs)):
+            result = a.AdventureResult().analyze(None, SimpleNamespace(image=object(), custom_recognition_param='{"phase":"check"}'))
+        self.assertIsNotNone(result)
+        ocr.assert_called_once()
+        self.assertEqual(json.loads(self.path.read_bytes())["reason"], "adventure_finished")
+
+    def test_actor_missing_stops_at_entry_without_touching_the_game(self):
+        module = self.adventure
+        context = Mock()
+        context.get_node_data.return_value = {'action': {'param': {'custom_action_param': {'strategy':'rl'}}}}
+        with patch('adventure_policy.load_policy', side_effect=FileNotFoundError()) as load:
+            self.assertFalse(module.AdventureEntryRoute().run(context, SimpleNamespace(custom_action_param='{}')))
+            load.assert_called_once()
+            self.assertFalse(context.tasker.controller.mock_calls)
+
+    def test_same_question_after_ignored_click_does_not_apply_gains_twice(self):
+        a = self.adventure
+        a._start_adventure({'strategy':'rl'})
+        for name, value in {'_locate_options': [[1,2,3,4]]*4, '_locate_question': None,
+                            '_ocr':'一段题干', '_is_result_panel':False, '_read_attrs':{},
+                            '_read_options':['甲','乙','丙','丁'], '_looks_like_question':True,
+                            '_match_event':'冒险前没好武器', '_read_character':'玉兔'}.items():
+            self.scope.enter_context(patch.object(a, name, return_value=value))
+        callback = a.AdventureRead()
+        with patch.object(callback, '_click_answer', side_effect=lambda ctx, boxes, detail: detail), \
+                patch.object(a, '_select_answer', wraps=a._select_answer) as choose:
+            arg = SimpleNamespace(image=None)
+            detail = callback._analyze(None, arg)
+            self.assertEqual(detail['option'], 2)
+            after = dict(a.STATE.attrs)
+            self.assertIsNone(callback._analyze(None, arg))
+            a.STATE.repeat_count = a._REPEAT_LIMIT
+            self.assertEqual(callback._analyze(None, arg), detail)
+            self.assertEqual(a.STATE.attrs, after)
+            self.assertEqual(a.STATE.total_score(), 6)
+            choose.assert_called_once()
+
+    def test_continue_on_card_reads_existing_progress_and_uses_only_later_scores(self):
+        import numpy as np
+        a = self.adventure
+        a._start_adventure({'strategy': 'rl'})
+        frame = np.zeros((720, 1147, 3), dtype=np.uint8)
+        for x in (355, 427, 498, 570):
+            frame[142:159, x-8:x+9] = [20, 190, 245]
+        for method, value in {'_locate_options': [[1,2,3,4]]*4, '_locate_question': None,
+                              '_ocr':'你会选择哪一个', '_is_result_panel':False,
+                              '_read_attrs':dict(a.logic.CHARACTERS['小玉']),
+                              '_read_options':['甲','乙','丙','丁'], '_match_event':'四头虫',
+                              '_read_character':'玉兔'}.items():
+            self.scope.enter_context(patch.object(a, method, return_value=value))
+        callback = a.AdventureRead()
+        with patch.object(callback, '_click_answer', side_effect=lambda ctx, boxes, detail: detail):
+            detail = callback._analyze(None, SimpleNamespace(image=frame))
+        self.assertEqual((detail['question'], detail['option'], detail['total']), (5, 4, 9))
+        self.assertIn("接管后累计 9 分", detail["brief"])
+        with patch.object(a, "_panel") as panel:
+            a._log_result(None, '冒险成功 获得81积分', '冒险成功')
+            self.assertIn("接管后预计 9 分", panel.call_args.args[0])
+
+    def test_end_button_alone_does_not_count_as_an_adventure_result(self):
+        a = self.adventure
+        self.assertEqual(a._result_mark('结束冒险'), '')
+        self.assertTrue(a._result_mark('结束冒险 获得 77 积分'))
+        a.STATE.result_clicked = True
+        with patch.object(a, "_ocr_detail", return_value=object()), \
+                patch.object(a, "_texts_and_boxes", return_value=[("结束冒险", [1,2,3,4])]):
+            self.assertIsNone(a.AdventureResult().analyze(None, SimpleNamespace(image=None)))
+        self.assertEqual(json.loads(self.path.read_bytes())["status"], "running")
+
     def test_only_recognized_adventure_result_confirms_the_boundary(self):
         self.assertEqual(json.loads(self.path.read_text(encoding='utf8'))['status'],'running')
         self.adventure._log_result(None,'冒险成功 获得75积分','冒险成功')
@@ -299,6 +400,10 @@ class AdventureBoundaryTests(unittest.TestCase):
             self.assertIsNone(self.adventure.AdventureRead()._analyze(None,SimpleNamespace(image=None)))
         state=json.loads(self.path.read_text(encoding='utf8'))
         self.assertEqual((state['status'],state['reason']),('fatal','adventure_stalled'))
+        self.adventure.STATE.question = 10
+        with patch.object(self.adventure, "_ocr_detail") as ocr:
+            self.assertIsNone(self.adventure.AdventureResult().analyze(None, SimpleNamespace(image=object())))
+            ocr.assert_not_called()
 
 
 if __name__=='__main__':unittest.main()

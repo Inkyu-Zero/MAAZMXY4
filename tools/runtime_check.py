@@ -13,6 +13,7 @@
 """
 from __future__ import annotations
 
+import argparse
 import io
 import json
 import os
@@ -22,8 +23,6 @@ from pathlib import Path
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PY_DIR = os.path.join(ROOT, "runtimes", "python")
-PY_EXE = os.path.join(PY_DIR, "python.exe")
-SP = os.path.join(PY_DIR, "Lib", "site-packages")
 
 # 内嵌 Python 必须包含的文件（原 update_engine/runtime.py，更新机制剥离后内联在这里）。
 PYTHON_REQUIRED = (
@@ -45,7 +44,7 @@ REQUIRED = list(PYTHON_REQUIRED)
 
 # 导入检查（在子进程里跑，避免污染本进程）
 PROBE = (
-    "import sys, numpy, strenum, tkinter, pynput, six, cv2\n"
+    "import sys, numpy, strenum, tkinter, pynput, six, cv2, importlib.util\n"
     "from PIL import Image\n"
     "tkinter.Tcl()\n"
     "import site; from pathlib import Path\n"
@@ -61,7 +60,37 @@ PROBE = (
     "image = numpy.arange(25, dtype=numpy.float32).reshape(5, 5)\n"
     "assert float(cv2.matchTemplate(image, image, cv2.TM_CCOEFF_NORMED)[0, 0]) > .99\n"
     "assert numpy.isfinite(cv2.Sobel(image, cv2.CV_32F, 1, 0, ksize=3)).all()\n"
-    "print('OK', sys.version.split()[0], numpy.__version__, 'OpenCV', cv2.__version__)\n"
+    """
+import maa, PIL, scipy, comtypes, winrt.windows.ui.notifications
+from maa.library import Library
+runtime = Path(sys.argv[1]).resolve()
+project = Path(sys.argv[2]).resolve()
+if sys.version_info[:2] != (3, 12) or Path(sys.executable).resolve() != runtime / 'python.exe':
+    raise RuntimeError('运行时必须来自候选目录的 CPython 3.12')
+for module in (numpy, strenum, tkinter, pynput, six, cv2, PIL, maa, dxcam, onnxruntime, scipy,
+               win32api, win32process, win32gui, comtypes, winrt.windows.ui.notifications):
+    if not Path(module.__file__).resolve().is_relative_to(runtime):
+        raise RuntimeError('模块来源不符 ' + module.__name__)
+for native in (Library.framework_libpath, Library.agent_server_libpath):
+    if not native or not Path(native).resolve().is_relative_to(runtime):
+        raise RuntimeError('Maa 原生库来源不符')
+voyage = project / 'agent/voyage'
+spec = importlib.util.spec_from_file_location('runtime_model', voyage / 'zmxy4_treasure_hunt/voyage/core/onnx_model.py')
+model = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(model)
+detector = model.OnnxModel(str(voyage / 'weights/best.onnx'))
+if not detector.forward(numpy.zeros((512, 800, 3), dtype=numpy.uint8)):
+    raise RuntimeError('航海模型未返回检测类别')
+sys.path.insert(0, str(project / 'agent'))
+import adventure_policy, adventure_logic
+actor = adventure_policy.load_policy()
+decision = actor.choose(adventure_logic.load_events(), '冒险前没好武器',
+                        adventure_logic.CHARACTERS['小玉'], 0, '小玉', {}, 0)
+if decision.index != 1 or decision.plan != 'rl':
+    raise RuntimeError('强化学习模型样例结果异常')
+print('OK', sys.version.split()[0], numpy.__version__, 'OpenCV', cv2.__version__,
+      'ONNX', onnxruntime.__version__, 'PPO', actor.steps)
+"""
 )
 
 
@@ -95,20 +124,25 @@ def required_path_exists(root, relative):
                for item in candidates)
 
 
-def check_files() -> list:
-    return [relative for relative in REQUIRED if not required_path_exists(PY_DIR, relative)]
+def check_files(runtime=None) -> list:
+    return [relative for relative in REQUIRED if not required_path_exists(runtime or PY_DIR, relative)]
 
 
-def check_probe() -> tuple:
+def check_probe(runtime=None) -> tuple:
     """返回 (ok, 说明)。"""
+    directory = Path(runtime or PY_DIR).resolve()
+    exe = directory / "python.exe"
+    env = dict(os.environ)
+    env.pop("MAAFW_BINARY_PATH", None)
     try:
         r = subprocess.run(
-            [PY_EXE, "-E", "-s", "-c", PROBE],
+            [str(exe), "-B", "-E", "-s", "-P", "-X", "utf8", "-c", PROBE, str(directory), ROOT],
+            cwd=directory, env=env,
             capture_output=True, text=True, encoding="utf-8", errors="replace",
             timeout=120,
         )
     except FileNotFoundError:
-        return False, "解释器不存在：%s" % PY_EXE
+        return False, "解释器不存在：%s" % exe
     except subprocess.TimeoutExpired:
         return False, "导入检查超时（>120s）"
     if r.returncode != 0:
@@ -141,18 +175,21 @@ def check_interface() -> tuple:
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--runtime", type=Path, default=Path(PY_DIR), help="指定待自检的 Python 目录")
+    runtime = parser.parse_args().runtime.resolve()
     print("仓库根：", ROOT)
-    print("运行时：", PY_DIR)
-    if not os.path.isdir(PY_DIR):
+    print("运行时：", runtime)
+    if not os.path.isdir(runtime):
         print("\n[失败] runtimes/python 不存在。")
         print("  这是本地整理出来的运行时，不在 git 里。重建方法见 docs/zh_cn/生存大冒险-使用说明.md。")
         return 1
-    print("体积：  ", _mb(_size(PY_DIR)))
+    print("体积：  ", _mb(_size(runtime)))
     print()
 
     ok = True
 
-    missing = check_files()
+    missing = check_files(runtime)
     if missing:
         ok = False
         print("[失败] 缺少以下条目：")
@@ -161,7 +198,7 @@ def main() -> int:
     else:
         print("[通过] 必需文件齐全")
 
-    good, msg = check_probe()
+    good, msg = check_probe(runtime)
     if good:
         print("[通过] 导入检查：", msg)
     else:

@@ -58,6 +58,9 @@ public sealed partial class ScriptStudioView : UserControl
     private string _state = "idle";
     private int _captureGeneration;
     private string _renderedName = "";
+    private long _renderedSession, _renderedDurationMs;
+    private (long Session, long Revision)? _saveAfterEdit;
+    private bool _saving, _retrySave;
     private string? _renderedFile;
     private bool _fitNextTimeline = true;
     private Grid? _editorMain;
@@ -102,7 +105,7 @@ public sealed partial class ScriptStudioView : UserControl
         BuildPage();
         WireLibrarySelection(_library);
         WireLibrarySelection(_editorLibrary);
-        _editorSearch.TextChanged += (_, _) => FilterLibrary();
+        WireFilter(_editorSearch, _editorLibrary, _editorDelay);
         _editorPicker.SelectionChanged += async (_, _) =>
         {
             if (!_sync && _editorPicker.SelectedItem is JsonNode item)
@@ -110,11 +113,11 @@ public sealed partial class ScriptStudioView : UserControl
         };
         _vm.Changed += RenderDocument;
         _poll.Tick += async (_, _) => await PollCaptureAsync();
-        _search.TextChanged += (_, _) => FilterLibrary();
+        WireFilter(_search, _library, _libraryDelay);
         _events.SelectionMode = Avalonia.Controls.SelectionMode.Multiple | Avalonia.Controls.SelectionMode.Toggle;
         _events.SelectionChanged += async (_, _) =>
         {
-            if (!_sync)
+            if (!_sync && !_vm.Applying)
             {
                 var ids = _events.SelectedItems?.OfType<StudioOperation>().Select(operation => operation.Id).ToArray() ?? [];
                 await Run(async () => { if (await EnsureInspectorAsync()) SelectOperations(ids); else RestoreSelectionVisual(); });
@@ -142,6 +145,7 @@ public sealed partial class ScriptStudioView : UserControl
         _scriptDuration.ValueChanged += (_, _) =>
         {
             if (_sync || _vm.Document == null) return;
+            RefreshDocumentTitle();
             _status.Text = DurationPending
                 ? $"总时长待应用：{_scriptDuration.Value:0.000} 秒；点击应用时长或保存。"
                 : $"当前脚本总时长：{_vm.Duration / 1000:0.000} 秒。";
@@ -164,8 +168,16 @@ public sealed partial class ScriptStudioView : UserControl
             else _keyCapture.Text = "此按键暂不支持，请手动填写键码。";
             e.Handled = true;
         };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            _attached = false;
+            _saveAfterEdit = null;
+            _libraryDelay.Stop(); _editorDelay.Stop();
+            if (!_vm.Capturing) _poll.Stop();
+        };
         AttachedToVisualTree += async (_, _) =>
         {
+            _attached = true;
             var owner = TopLevel.GetTopLevel(this) as Window;
             if (!ReferenceEquals(owner, _owner))
             {
@@ -181,7 +193,8 @@ public sealed partial class ScriptStudioView : UserControl
                     _initialized = true;
                 }, allowDuringTask: true);
             }
-            _poll.Start();
+            else { FilterLibrary(); UpdateBindingTarget(); }
+            if (_attached || _vm.Capturing) _poll.Start();
         };
         AddHandler(KeyDownEvent, OnShortcut, Avalonia.Interactivity.RoutingStrategies.Tunnel);
     }
@@ -238,13 +251,28 @@ public sealed partial class ScriptStudioView : UserControl
         if (!allowDuringTask && MaaProcessor.Processors.Any(p => p.IsTaskRunActive))
         { _status.Text = RunningHint; return; }
         _busy = true; UpdateControls();
-        try { await action(); }
+        try
+        {
+            await action();
+            if (_saveAfterEdit is { } request)
+            {
+                _saveAfterEdit = null;
+                if (_attached && !_vm.Capturing && request.Session == _vm.DocumentSession
+                    && request.Revision + 1 == _vm.Revision && _vm.File != null
+                    && !MaaProcessor.Processors.Any(p => p.IsTaskRunActive))
+                {
+                    if (HasChanges) await SaveAsync();
+                }
+                else _retrySave = true;
+            }
+            if (_retrySave) _status.Text = "当前操作已完成，请确认文件后重新保存。";
+        }
         catch (Exception error)
         {
             _status.Text = error.Message;
-            if (_vm.Client.IsDisconnected) { _vm.Capturing = false; _state = "failed"; ScriptStudioGuard.EndCapture(); }
+            if (_vm.Client.IsDisconnected) { _vm.EndCapture(_vm.CaptureOwner); _state = "failed"; }
         }
-        finally { _busy = false; UpdateControls(); }
+        finally { _saveAfterEdit = null; _retrySave = false; _busy = false; UpdateControls(); }
     }
     private void RefreshWindows()
     {
@@ -255,21 +283,45 @@ public sealed partial class ScriptStudioView : UserControl
         _windows.PlaceholderText = "请选择游戏窗口";
         if (windows.Count == 0) _status.Text = "没有找到游戏窗口，请先启动造梦盒子，再刷新窗口。";
     }
+    private void RefreshDocumentTitle()
+    {
+        var pending = DurationPending || _inspectorDirty;
+        var state = pending ? " · 待应用" : _vm.Dirty ? " · 未保存" : " · 已保存";
+        _documentTitle.Text = _vm.Document == null ? "选择脚本，或开始录制" : _vm.Name + (pending || _vm.Dirty ? state : "");
+        _summary.Text = _vm.Document == null ? "" : $"{_vm.Duration / 1000:0.000} 秒 · {_vm.Operations.Count} 个操作" + state;
+    }
+
     private void RenderDocument()
     {
-        var selectedIds = _selection.ToArray(); _sync = true;
-        if (_vm.File != _renderedFile || _vm.Name != _renderedName) { _fitNextTimeline = true; _adding = false; }
+        var changed = _renderedSession != _vm.DocumentSession;
+        var selectedIds = changed ? Array.Empty<string>() : _selection.ToArray();
+        // Compare against the last rendered duration, before the new snapshot changes the baseline.
+        var keepDuration = !changed && (_scriptDuration.Value == null || Milliseconds(_scriptDuration) != _renderedDurationMs);
+        _renderedSession = _vm.DocumentSession;
+        _renderedDurationMs = (long)Math.Round(_vm.Duration);
+        _sync = true;
+        var fileChanged = _vm.File != _renderedFile;
+        if (changed || fileChanged || _vm.Name != _renderedName) { _fitNextTimeline = true; _adding = false; }
         _renderedName = _vm.Name; _renderedFile = _vm.File;
-        _documentTitle.Text = _vm.Document == null ? "选择脚本，或开始录制" : _vm.Name + (_vm.Dirty ? " · 未保存" : "");
-        _summary.Text = _vm.Document == null ? "" : $"{_vm.Duration / 1000:0.000} 秒 · {_vm.Operations.Count} 个操作" + (_vm.Dirty ? " · 未保存" : " · 已保存");
         _diagnostics.Text = string.Join("\n", _vm.Diagnostics.Take(3));
         _timeline.Update(_vm.Operations.ToList(), _vm.Duration);
-        _scriptDuration.Value = (decimal)(_vm.Duration / 1000);
+        if (changed)
+        {
+            _timeline.SetCursor(0);
+            _timelineScroll.Offset = default;
+            _batchOffset.Value = 0;
+            _inspectorBaseline = "";
+        }
+        if (!keepDuration || Milliseconds(_scriptDuration) == _renderedDurationMs)
+            _scriptDuration.Value = (decimal)(_vm.Duration / 1000);
         _cursor.Maximum = (decimal)(_vm.Duration / 1000);
         _cursor.Value = (decimal)(_timeline.CursorMs / 1000);
         _sync = false;
         _inspectorDirty = false;
-        SelectOperations(selectedIds); FilterLibrary(); UpdateControls();
+        SelectOperations(selectedIds);
+        RefreshDocumentTitle();
+        if (fileChanged) FilterLibrary();
+        UpdateControls();
         if (_tabs.SelectedIndex == 1) Dispatcher.UIThread.Post(FitPendingTimeline, DispatcherPriority.Background);
     }
     private void FitPendingTimeline()
@@ -333,14 +385,20 @@ public sealed partial class ScriptStudioView : UserControl
     {
         _inspectorBaseline = ReadInspectorValues().ToJsonString();
         _inspectorDirty = false;
+        RefreshDocumentTitle();
     }
     private bool RefreshInspectorDirty()
     {
         if (_sync) return _inspectorDirty;
         // Compare the same normalized, kind-specific values that an apply would send.
         // Deferred control events and equivalent decimal formatting are not edits.
-        _inspectorDirty = (_selected != null || _adding) &&
+        var changed = (_selected != null || _adding) &&
             !string.Equals(ReadInspectorValues().ToJsonString(), _inspectorBaseline, StringComparison.Ordinal);
+        if (_inspectorDirty != changed)
+        {
+            _inspectorDirty = changed;
+            RefreshDocumentTitle();
+        }
         return _inspectorDirty;
     }
     private async Task ApplyInspectorAsync()
@@ -385,11 +443,15 @@ public sealed partial class ScriptStudioView : UserControl
         else BeginInsert();
         return true;
     }
-    private bool DurationPending => _vm.Document != null && Milliseconds(_scriptDuration) != (long)Math.Round(_vm.Duration);
+    private bool DurationPending => _vm.Document != null &&
+        (_scriptDuration.Value == null || Milliseconds(_scriptDuration) != (long)Math.Round(_vm.Duration));
+    private long RequestedDuration() => _scriptDuration.Value == null
+        ? throw new InvalidOperationException("请先填写脚本总时长，再应用或保存。")
+        : Milliseconds(_scriptDuration);
     private async Task ApplyPendingEditsAsync()
     {
         var pendingDuration = DurationPending;
-        var requestedDuration = Milliseconds(_scriptDuration);
+        var requestedDuration = RequestedDuration();
         if (RefreshInspectorDirty()) await ApplyInspectorAsync();
         if (pendingDuration)
         {
@@ -435,15 +497,16 @@ public sealed partial class ScriptStudioView : UserControl
         if (!await EnsureSavedAsync()) return;
         if (_windows.SelectedItem is not StudioWindow window) throw new InvalidOperationException("请先选择游戏窗口。");
         _recordingName = "录制-" + DateTime.Now.ToString("MMdd-HHmmss", CultureInfo.InvariantCulture);
-        ScriptStudioGuard.BeginCapture();
+        var owner = _vm.BeginCapture();
         try
         {
             _captureGeneration++;
             var snapshot = await _vm.Client.CallAsync("capture_start", new JsonObject { ["hwnd"] = (long)window.Handle, ["countdown_seconds"] = (int)(_countdown.Value ?? 3) });
+            if (!ReferenceEquals(owner, _vm.CaptureOwner)) return;
             _vm.Capturing = true; RenderCapture(snapshot);
             _status.Text = "请切回游戏。F8 暂停 / 继续，F9 停止，F10 停止并保存。"; _poll.Start();
         }
-        catch { ScriptStudioGuard.EndCapture(); throw; }
+        catch { _vm.EndCapture(owner); throw; }
     }
     private void RenderCapture(JsonNode snapshot)
     {
@@ -454,15 +517,17 @@ public sealed partial class ScriptStudioView : UserControl
     }
     private async Task PollCaptureAsync()
     {
+        if (!_attached && !_vm.Capturing) { _poll.Stop(); return; }
         UpdateControls();
         if (_polling || _busy || !_vm.Capturing) return;
         _polling = true;
         var generation = _captureGeneration;
+        var owner = _vm.CaptureOwner;
         try
         {
             var snapshot = await _vm.Client.CallAsync("capture_status");
             // A status response may belong to a take the user just discarded.
-            if (_busy || !_vm.Capturing || generation != _captureGeneration) return;
+            if (_busy || !_vm.Capturing || generation != _captureGeneration || !ReferenceEquals(owner, _vm.CaptureOwner)) return;
             RenderCapture(snapshot);
             if (_state is "stopped" or "failed" or "closed")
             {
@@ -476,9 +541,9 @@ public sealed partial class ScriptStudioView : UserControl
         }
         catch (Exception error)
         {
-            if (generation != _captureGeneration) return;
+            if (generation != _captureGeneration || !ReferenceEquals(owner, _vm.CaptureOwner)) return;
             _status.Text = error.Message;
-            if (_vm.Client.IsDisconnected) { _vm.Capturing = false; _state = "failed"; ScriptStudioGuard.EndCapture(); }
+            if (_vm.Client.IsDisconnected) { _vm.EndCapture(_vm.CaptureOwner); _state = "failed"; }
         }
         finally { _polling = false; UpdateControls(); }
     }
@@ -486,10 +551,11 @@ public sealed partial class ScriptStudioView : UserControl
     {
         if (!_vm.Capturing && !_vm.CaptureDraft) return;
         _captureGeneration++;
+        var owner = _vm.CaptureOwner;
         var document = await _vm.Client.CallAsync("capture_discard");
-        _vm.Capturing = false; ScriptStudioGuard.EndCapture();
+        if (!_vm.EndCapture(owner)) return;
         _selection.Clear(); _selected = null; _adding = false; _inspectorDirty = false;
-        _vm.Apply(document);
+        _vm.Apply(document, replaceDocument: true);
         _recordingName = ""; _state = "idle";
         _captureState.Text = "准备就绪";
         _captureHint.Text = "已清空本次录制，点击“开始录制”即可重录。";
@@ -501,13 +567,17 @@ public sealed partial class ScriptStudioView : UserControl
     private async Task FinishRecordingAsync()
     {
         if (!_vm.Capturing) return;
-        if (_vm.Client.IsDisconnected) { _vm.Capturing = false; _state = "failed"; ScriptStudioGuard.EndCapture(); return; }
+        var owner = _vm.CaptureOwner;
+        if (_vm.Client.IsDisconnected) { _vm.EndCapture(owner); _state = "failed"; return; }
         if (_state == "countdown")
         {
-            await _vm.Client.CallAsync("capture_cancel"); _vm.Capturing = false; _state = "idle";
-            ScriptStudioGuard.EndCapture(); _captureState.Text = "准备就绪"; _captureHint.Text = "已取消倒计时，当前脚本保持原样。"; return;
+            await _vm.Client.CallAsync("capture_cancel");
+            if (!_vm.EndCapture(owner)) return;
+            _state = "idle"; _captureState.Text = "准备就绪"; _captureHint.Text = "已取消倒计时，当前脚本保持原样。"; return;
         }
-        await _vm.ChangeAsync("capture_stop"); _vm.Capturing = false; ScriptStudioGuard.EndCapture();
+        var snapshot = await _vm.Client.CallAsync("capture_stop");
+        if (!_vm.EndCapture(owner)) return;
+        _vm.Apply(snapshot, replaceDocument: true);
         _state = "stopped"; _captureState.Text = "录制完成"; _captureHint.Text = "草稿已送到时间轴，可检查后保存。";
         if (_libraryNarrow && _recordingExpander != null) _recordingExpander.IsExpanded = false;
         await _vm.ChangeAsync("rename", new JsonObject { ["name"] = _recordingName });
@@ -591,7 +661,23 @@ public sealed partial class ScriptStudioView : UserControl
         { e.Handled = true; await Run(e.Key == Key.C ? CopySelectionAsync : PasteSelectionAsync); return; }
         if (e.Key == Key.N) { e.Handled = true; await Run(NewScriptAsync); return; }
         if (!typing && _tabs.SelectedIndex == 1 && e.Key == Key.D) { e.Handled = true; await Run(DuplicateOperationAsync); return; }
-        if (e.Key == Key.S) { e.Handled = true; await Run(e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? SaveAsAsync : SaveAsync); }
+        if (e.Key == Key.S)
+        {
+            e.Handled = true;
+            var saveAs = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+            if (!_busy) await Run(saveAs ? SaveAsAsync : SaveAsync);
+            else if (_saving) _status.Text = "正在保存，请稍候。";
+            else if (!saveAs && _vm.Editing && _vm.File != null && _attached)
+            {
+                _saveAfterEdit = (_vm.DocumentSession, _vm.Revision);
+                _status.Text = "正在编辑，完成后将保存当前脚本。";
+            }
+            else
+            {
+                _retrySave = true;
+                _status.Text = "当前操作尚未完成，请稍后重新保存。";
+            }
+        }
         else if (e.Key is Key.Z or Key.Y && e.Source is not TextBox && !(e.Source is Control input && input.GetVisualAncestors().OfType<TextBox>().Any()))
         { e.Handled = true; await Run(async () => { if (await EnsureInspectorAsync()) await _vm.ChangeAsync(e.Key == Key.Y || e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? "redo" : "undo"); }); }
     }
@@ -610,6 +696,12 @@ public sealed partial class ScriptStudioView : UserControl
     private async void OnClosing(object? sender, WindowClosingEventArgs e)
     {
         if (_allowClose) return;
+        if (_busy)
+        {
+            e.Cancel = true;
+            _status.Text = "正在处理脚本，请等待完成后再关闭。";
+            return;
+        }
         if (_vm.Capturing || HasChanges)
         {
             e.Cancel = true;

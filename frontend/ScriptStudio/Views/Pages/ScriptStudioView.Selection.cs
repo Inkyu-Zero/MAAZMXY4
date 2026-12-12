@@ -26,14 +26,36 @@ public sealed partial class ScriptStudioView
     {
         var wanted = ids.ToHashSet(StringComparer.Ordinal);
         var selected = _vm.Operations.Where(operation => wanted.Contains(operation.Id)).ToArray();
-        _selection.Clear(); _selection.UnionWith(selected.Select(operation => operation.Id));
-        if (selected.Length == 1) SelectOperation(selected[0]);
-        else { _selected = null; _adding = false; _inspectorDirty = false; }
+        if (selected.Length == 1)
+        {
+            SelectOperation(selected[0]);
+            UpdateControls();
+            return;
+        }
+        _selection.Clear();
+        _selection.UnionWith(selected.Select(operation => operation.Id));
+        _selected = null;
+        _adding = false;
+        _inspectorDirty = false;
         _sync = true;
         try
         {
-            _events.SelectedItems?.Clear();
-            foreach (var operation in selected) _events.SelectedItems?.Add(operation);
+            if (selected.Length > 0 && selected.Length == _vm.Operations.Count)
+            {
+                _events.SelectAll();
+            }
+            else
+            {
+                var model = _events.Selection;
+                model.BeginBatchUpdate();
+                try
+                {
+                    model.Clear();
+                    for (int i = 0; i < _vm.Operations.Count && selected.Length > 0; ++i)
+                        if (_selection.Contains(_vm.Operations[i].Id)) model.Select(i);
+                }
+                finally { model.EndBatchUpdate(); }
+            }
             _timeline.SetSelection(_selection);
         }
         finally { _sync = false; }
@@ -44,7 +66,7 @@ public sealed partial class ScriptStudioView
     {
         if (ids.Count == 0 || delta == 0 || !await EnsureInspectorAsync()) return;
         await _vm.ChangeAsync("move_many", new JsonObject { ["ids"] = SelectionJson(ids), ["delta_ms"] = delta });
-        SelectOperations(ids);
+        if (!_selection.SetEquals(ids)) SelectOperations(ids);
         _status.Text = $"已移动 {ids.Count} 个操作，保留相对间隔和按住时长；Ctrl+Z 可撤销。";
     }
 
@@ -72,7 +94,7 @@ public sealed partial class ScriptStudioView
         catch (System.Text.Json.JsonException) { throw new InvalidOperationException("剪贴板不是时间轴片段，请先选择操作并复制。"); }
         if (fragment is not JsonObject payload || payload["format"]?.ToString() != "maazmxy4.timeline")
             throw new InvalidOperationException("剪贴板不是时间轴片段，请先选择操作并复制。");
-        var result = await _vm.Client.CallAsync("paste_many", new JsonObject { ["clipboard"] = payload, ["at_ms"] = at });
+        var result = await _vm.Client.CallAsync("paste_many", new JsonObject { ["clipboard"] = payload, ["at_ms"] = at, ["view"] = "editor" });
         _vm.Apply(result);
         SelectOperations(result["selected_ids"]?.AsArray().Select(id => id!.GetValue<string>()) ?? []);
         _status.Text = $"已在 {at / 1000.0:0.000} 秒粘贴 {_selection.Count} 个操作；Ctrl+Z 可一次撤销。";

@@ -21,7 +21,8 @@ class RoundTests(unittest.TestCase):
                   restart=False, entry_scene='stage', return_after=1, cancel=False, changed=False,
                   observed_failure=False, observed_success=False, observed_unknown_dialog=False, box_speed=1, speed_proof=None,
                   existing_entry_duration=None, guard_failure=None, settings_delay=0,
-                  mind_mode='off', mind_slot=1, ignored_switches=0, native_hit=1, managed_continuation=False):
+                  mind_mode='off', mind_slot=1, ignored_switches=0, close_visible=True, native_hit=1, managed_continuation=False,
+                  bag_visible=True):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp);library=root/'recordings';library.mkdir()
             recording=library/'test.json'
@@ -62,6 +63,10 @@ class RoundTests(unittest.TestCase):
                     'paused':{'Bounty_StagePause','Bounty_ResumeStage'},
                     'failed':{'Result_Failed','Result_FailedClear','Result_FailedReturn'},
                     'succeeded':{'Result_Succeeded','Result_SucceededReturn'},'unknown':set()}
+                if not bag_visible:
+                    possible['map'].discard('Nav_OpenProfile')
+                if not close_visible:
+                    possible['profile'].discard('Nav_Close_profile')
                 if context.scene=='map':
                     possible['map'].add('Nav_OpenQuest')
                     if params['navigation']['kind']=='stage':possible['map'].update([target,'Nav_TaskTarget'])
@@ -132,6 +137,18 @@ class RoundTests(unittest.TestCase):
     def tasks(self):
         return [t for t in task_catalog(ROOT,bindings={}) if t['management_profile'] and t['entry'] != 'Arena']
 
+    def test_feedback_cannot_forward_free_text_or_uncorrelated_messages(self):
+        output = io.StringIO()
+        with redirect_stdout(output):
+            runtime.emit_progress(True, 'enter')
+            runtime.emit_progress(7, 'personal')
+            runtime.emit_progress(7, 'failure', reason='accountName', slot='private name',
+                                  run='private-path', retries={'name': 'hidden'})
+        lines = output.getvalue().splitlines()
+        self.assertEqual(len(lines), 1)
+        self.assertEqual(json.loads(lines[0].removeprefix('[task_progress] ')),
+                         dict(job=7, stage='failure', reason='', slot=0, run='', retries=0))
+
     def test_mind_check_frequency_across_retries_and_host_rounds(self):
         task=self.tasks()[0]
         for mode,hit,continuation,opens in [('off',1,False,0),('task_start',1,False,1),
@@ -144,6 +161,16 @@ class RoundTests(unittest.TestCase):
                 self.assertEqual(ctx.inputs.count('Nav_SelectMindFirst'),opens)
                 self.assertEqual(ctx.inputs.count('Nav_Close_profile'),opens)
 
+    def test_unrecognized_bag_on_known_map_is_not_restartable(self):
+        for mode in ('task_start', 'before_entry'):
+            ok, status, ctx = self.run_round(self.tasks()[0], mind_mode=mode, mind_slot=2,
+                                             restart=True, afk=True, bag_visible=False)
+            self.assertFalse(ok)
+            self.assertEqual((status['status'], status['reason']), ('fatal', 'navigation_bag_entry_missing'))
+            self.assertIn('背包', status['message'])
+            self.assertEqual(ctx.inputs, [])
+            self.assertEqual(ctx.play_count, 0)
+
     def test_mind_verifies_once_per_click_and_stops_before_battle_on_second_miss(self):
         for ignored in (0,1,2):
             with self.subTest(ignored=ignored):
@@ -154,6 +181,43 @@ class RoundTests(unittest.TestCase):
                 self.assertEqual(ctx.play_count,int(ignored<2))
                 self.assertEqual(ok,ignored<2,status)
                 if ignored==2:self.assertEqual(status['reason'],'mind_method_unconfirmed')
+
+    def test_chosen_mind_and_missing_close_button_do_not_trigger_another_switch(self):
+        ok, status, ctx = self.run_round(self.tasks()[0], mind_mode='before_entry', mind_slot=2,
+                                         close_visible=False)
+        self.assertFalse(ok)
+        self.assertEqual(status['reason'], 'mind_bag_close_failed')
+        self.assertIn('第二心法已选中', status['message'])
+        self.assertEqual(ctx.inputs, ['Nav_OpenProfile', 'Nav_SelectMindSecond'])
+
+    def test_pinned_reference_checks_bytes_path_and_binding_mode_without_reparsing(self):
+        import os
+        from script_library import INDEX_FILE
+        with tempfile.TemporaryDirectory() as temp, patch.object(runtime, 'RECORDINGS', Path(temp)):
+            directory = Path(temp)
+            source = directory/'one.json'
+            data = dict(version=1, name='a', base=[1148,720], duration_ms=2,
+                        actions=[dict(t=0, op='keydown', key=65),dict(t=1, op='keyup', key=65)])
+            raw = json.dumps(data).encode()
+            source.write_bytes(raw)
+            (directory/'same.json').write_bytes(raw)
+            def bind(name, mode='pipeline'):
+                (directory/INDEX_FILE).write_text(json.dumps(dict(version=2, tasks={
+                    'task': dict(file=name, mode=mode)})), encoding='utf8')
+            bind('one.json')
+            state = dict(reference='@task:task', recording=runtime.inspect_recording('@task:task'))
+            with patch.object(runtime.RecordingDocument, 'from_dict', side_effect=AssertionError('重复解码')):
+                runtime.check_recording(state)
+                stamp = source.stat()
+                source.write_bytes(raw.replace(b'"a"', b'"b"'))
+                os.utime(source, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+                with self.assertRaises(runtime.RecordingChanged):
+                    runtime.check_recording(state)
+                source.write_bytes(raw)
+                for name, mode in [('same.json', 'pipeline'), ('one.json', 'replace'), ('missing.json','pipeline')]:
+                    bind(name, mode)
+                    with self.subTest(name=name), self.assertRaises(runtime.RecordingChanged):
+                        runtime.check_recording(state)
 
     def test_slow_settings_menu_uses_one_center_click_before_return(self):
         ok,status,ctx=self.run_round(self.tasks()[0],results=['stage'],mode='battle_only',settings_delay=1)

@@ -1,0 +1,15 @@
+{
+  "path": "MFAAvalonia/Helper/ValueType/DragItemViewModel.cs",
+  "steps": [
+    {
+      "description": "Localize active and cloned rows without static owner retention.",
+      "find": "        InitializeSupportStatus();\n        LanguageHelper.LanguageChanged += OnLanguageChanged;\n    }\n\n    /// <summary>\n    /// 构造函数，用于创建全局资源设置项\n    /// </summary>\n    /// <param name=\"resource\">资源配置</param>\n    public DragItemViewModel(MaaInterface.MaaInterfaceResource resource)\n    {\n        ResourceItem = resource;\n        IsResourceOptionItem = true;\n        // 使用资源的 Label 解析本地化名称，无 Label 时回退到\"资源预设配置\"\n        Name = GetResourceOptionDisplayName(resource);\n\n        // 设置图标\n        ResolvedIcon = resource.ResolvedIcon;\n        HasIcon = resource.HasIcon;\n\n        // 全局资源设置项默认选中且不可更改\n        _isCheckedWithNull = true; // null 表示选中但不可更改\n        _isInitialized = true;\n\n        LanguageHelper.LanguageChanged += OnLanguageChanged;\n    }\n\n",
+      "replace": "        InitializeSupportStatus();\n        TaskLanguageUpdates.Track(this, OnLanguageChanged);\n    }\n\n    /// <summary>\n    /// 构造函数，用于创建全局资源设置项\n    /// </summary>\n    /// <param name=\"resource\">资源配置</param>\n    public DragItemViewModel(MaaInterface.MaaInterfaceResource resource)\n    {\n        ResourceItem = resource;\n        IsResourceOptionItem = true;\n        // 使用资源的 Label 解析本地化名称，无 Label 时回退到\"资源预设配置\"\n        Name = GetResourceOptionDisplayName(resource);\n\n        // 设置图标\n        ResolvedIcon = resource.ResolvedIcon;\n        HasIcon = resource.HasIcon;\n\n        // 全局资源设置项默认选中且不可更改\n        _isCheckedWithNull = true; // null 表示选中但不可更改\n        _isInitialized = true;\n\n        TaskLanguageUpdates.Track(this, OnLanguageChanged);\n    }\n\n"
+    },
+    {
+      "description": "Separate a row change notification from saving its owning queue.",
+      "find": "    public bool? IsCheckedWithNull\n    {\n        get => _isCheckedWithNull;\n        set\n        {\n            if (!_isInitialized)\n            {\n                _isInitialized = true;\n                SetProperty(ref _isCheckedWithNull, value);\n                if (InterfaceItem != null) InterfaceItem.Check = IsChecked;\n            }\n            else\n            {\n                SetProperty(ref _isCheckedWithNull, value);\n                if (InterfaceItem != null)\n                    InterfaceItem.Check = _isCheckedWithNull;\n\n                if (ConfigurationManager.IsSwitching) return;\n\n                (OwnerViewModel?.Processor.InstanceConfiguration ?? ConfigurationManager.CurrentInstance).SetValue(ConfigurationKeys.TaskItems,\n                    (OwnerViewModel ?? Instances.InstanceTabBarViewModel.ActiveTab?.TaskQueueViewModel)?.TaskItemViewModels.Where(m => !m.IsResourceOptionItem).Select(model => model.InterfaceItem).ToList());\n            }\n        }\n    }\n\n",
+      "replace": "    public bool? IsCheckedWithNull\n    {\n        get => _isCheckedWithNull;\n        set => SetChecked(value);\n    }\n\n"
+    }
+  ]
+}

@@ -36,24 +36,43 @@ public sealed partial class ScriptStudioView
     private bool _scriptDragTracking;
     private int _scriptDragGeneration;
 
+    private readonly Dictionary<string, List<JsonNode>> _byFolder = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, JsonNode> _byFile = new(StringComparer.Ordinal);
+
+    private void IndexLibrary()
+    {
+        _byFolder.Clear();
+        _byFile.Clear();
+        foreach (var file in _files.OfType<JsonObject>())
+        {
+            var id = file["folder_id"]?.GetValue<string>() ?? "";
+            if (!_byFolder.TryGetValue(id, out var contents)) _byFolder[id] = contents = new();
+            contents.Add(file);
+            if (file["file"]?.GetValue<string>() is { } name) _byFile[name] = file;
+        }
+    }
+
     private List<JsonNode?> LibraryRows(string query)
     {
         bool Matches(JsonNode item) => query.Length == 0 || (item["name"]?.GetValue<string>() ?? "")
             .Contains(query, StringComparison.CurrentCultureIgnoreCase);
         var result = new List<JsonNode?>();
+        var root = _byFolder.GetValueOrDefault("");
         if (_folders.Count > 0) result.Add(new JsonObject { ["kind"] = "root", ["name"] = "根目录",
-            ["count"] = _files.Count(item => item?["folder_id"] == null) });
-        result.AddRange(_files.Where(item => item != null && item["folder_id"] == null && Matches(item)));
+            ["count"] = root?.Count ?? 0 });
+        if (root != null) result.AddRange(root.Where(Matches));
         foreach (var folder in _folders.OfType<JsonObject>())
         {
             var id = folder["id"]!.GetValue<string>();
-            var contents = _files.Where(item => item?["folder_id"]?.GetValue<string>() == id).ToList();
-            var matching = Matches(folder) ? contents : contents.Where(item => Matches(item!)).ToList();
-            if (query.Length > 0 && !Matches(folder) && matching.Count == 0) continue;
+            var expanded = query.Length > 0 || _expandedFolders.Contains(id);
+            var contents = _byFolder.GetValueOrDefault(id);
+            var headerMatches = Matches(folder);
+            if (!headerMatches && (contents == null || !contents.Any(Matches))) continue;
             var header = folder.DeepClone(); header["kind"] = "folder";
-            header["expanded"] = _expandedFolders.Contains(id) || query.Length > 0;
+            header["expanded"] = expanded;
             result.Add(header);
-            if (header["expanded"]!.GetValue<bool>()) result.AddRange(matching);
+            if (expanded && contents != null)
+                result.AddRange(headerMatches ? contents : contents.Where(Matches));
         }
         return result;
     }
@@ -178,7 +197,8 @@ public sealed partial class ScriptStudioView
 
     private bool CanDropFile(string? file, string? folder)
     {
-        var item = _files.FirstOrDefault(i => i?["file"]?.GetValue<string>() == file);
+        if (file == null) return false;
+        var item = _byFile.GetValueOrDefault(file);
         return item != null && item["folder_id"]?.GetValue<string>() != folder;
     }
 
@@ -291,7 +311,7 @@ public sealed partial class ScriptStudioView
     private async Task DeleteFolderAsync(JsonNode item)
     {
         var id = item["id"]!.GetValue<string>();
-        var files = _files.Where(file => file?["folder_id"]?.GetValue<string>() == id).ToList();
+        var files = _byFolder.GetValueOrDefault(id) ?? new List<JsonNode>();
         var revisions = new JsonObject();
         foreach (var file in files) revisions[file!["file"]!.GetValue<string>()] = file["revision"]!.DeepClone();
         var revision = _folderRevision;

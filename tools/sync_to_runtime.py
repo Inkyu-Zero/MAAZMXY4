@@ -28,7 +28,7 @@ PIPELINE_FILES = ["生存大冒险.json"]
 IMAGE_FILES = ["继续冒险.png"]
 
 MANAGED_TASK_PREFIX = "生存大冒险"
-MANAGED_OPTIONS = {"生存大冒险初始属性"}
+MANAGED_OPTIONS = {"生存大冒险初始属性", "生存大冒险答题策略"}
 
 
 def load(path):
@@ -71,7 +71,7 @@ def main():
     if before != after:
         changed.append(f"任务列表更新（{len(before)} -> {len(after)}）")
 
-    # 3) 选项：先删掉 assets 里已不存在的受管选项，再追加缺失的
+    # 3) 同步受管选项的定义，其余选项只补缺失的。实例选择另存。
     dst_option = dst.setdefault("option", {})
     src_option = src.get("option") or {}
     for key in list(dst_option.keys()):
@@ -79,9 +79,9 @@ def main():
             del dst_option[key]
             changed.append(f"移除选项「{key}」")
     for key, value in src_option.items():
-        if key not in dst_option:
+        if key not in dst_option or (key in MANAGED_OPTIONS and dst_option[key] != value):
             dst_option[key] = value
-            changed.append(f"追加选项「{key}」")
+            changed.append(f"同步选项「{key}」")
 
     dump(DST_INTERFACE, dst)
     if changed:

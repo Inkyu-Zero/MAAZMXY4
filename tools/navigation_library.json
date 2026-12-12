@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "fixed_probe_margin": {"min_px": 4, "width_drift_px": 8},
   "landmark_thresholds": {
     "navigation/scroll/town6-24.png": 0.9
   },
@@ -1031,6 +1032,7 @@
           42,
           42
         ],
+        "threshold": 0.88,
         "method": 5
       }
     },
@@ -1103,6 +1105,7 @@
           42,
           42
         ],
+        "threshold": 0.88,
         "method": 5
       }
     },
@@ -1175,6 +1178,7 @@
           113,
           81
         ],
+        "threshold": 0.93,
         "method": 5
       }
     },
@@ -1247,6 +1251,7 @@
           113,
           81
         ],
+        "threshold": 0.93,
         "method": 5
       }
     },
@@ -1319,6 +1324,7 @@
           113,
           81
         ],
+        "threshold": 0.93,
         "method": 5
       }
     },
@@ -3368,10 +3374,10 @@
       "type": "ColorMatch",
       "param": {
         "roi": [
-          985,
-          41,
-          2,
-          2
+          983,
+          39,
+          6,
+          6
         ],
         "method": 4,
         "lower": [
@@ -4194,7 +4200,11 @@
     "Nav_Probe_map_daily_toggle": {
       "type": "TemplateMatch",
       "param": {
-        "template": "navigation/templates/daily-expanded/top-collapse.png",
+        "template": [
+          "navigation/templates/daily-expanded/top-collapse.png",
+          "navigation/templates/map-a/top-collapse.png",
+          "navigation/templates/map-b/top-collapse.png"
+        ],
         "roi": [
           840,
           30,

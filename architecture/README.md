@@ -100,12 +100,13 @@ flowchart TB
 | 通用播放 | [GenericScriptPlayback.cs](../frontend/ScriptStudio/Services/GenericScriptPlayback.cs)、[script_playback.py](../agent/script_playback.py) | 宿主拥有重复次数；播放阶段纯输入，不另做识图/导航/自动重启 |
 | 倍速 | [NativeBoxSpeedSession.cs](../frontend/ScriptStudio/Services/NativeBoxSpeedSession.cs)、[box_speed_native.py](../agent/box_speed_native.py) | 每队列任务持有纯输入倍率会话，切换/恢复各发两次按键；不截图或 OCR 验证，回放时同步时钟 |
 | 原生历史 | [NativeTaskHistory.cs](../frontend/ScriptStudio/Services/NativeTaskHistory.cs) | 按 Tasker 保护任务/停止的完整等待区间；空闲且结果已消费时调用现有 ClearCache，活动任务内不清空 |
+| 配置保存 | [配置层](../frontend/ScriptStudio/Configuration)、[队列保存](../frontend/ScriptStudio/ViewModels/Pages/TaskQueueViewModel.Persistence.cs) | 按文件串行合并，写入成功后发布生效值。队列保留待重试的选项和历史记录 |
 | 游戏管理 | [GameManagementService.cs](../frontend/ScriptStudio/Services/GameManagementService.cs)、[GameManagementPolicy.cs](../frontend/ScriptStudio/Services/GameManagementPolicy.cs) | 按实例管理明确目标进程、失败/内存/定时维护；在允许的任务边界恢复 |
 | 恢复 | [TaskRecovery.cs](../frontend/ScriptStudio/Services/TaskRecovery.cs)、[game_management_login.py](../agent/game_management_login.py) | 预算、身份、窗口重绑、登录/已有存档核对及原轮继续，不递归重启 |
 | 工作台 | [Views/Pages](../frontend/ScriptStudio/Views/Pages)、[ViewModels/Pages](../frontend/ScriptStudio/ViewModels/Pages)、[ScriptTimeline.cs](../frontend/ScriptStudio/Controls/ScriptTimeline.cs) | 脚本库、录制、时间轴和交互；页面不拥有第二个游戏任务调度器 |
 | 编辑/采样 | [model.py](../agent/script_studio/model.py)、[capture.py](../agent/script_studio/capture.py) | 模型校验与编辑；钩子采样、焦点暂停和草稿。采样不发送游戏输入 |
 | 用户库 | [recording_store.py](../agent/recording_store.py)、[script_library.py](../agent/script_library.py)、[recording_folders.py](../agent/recording_folders.py) | 模板首次入库、修订/锁/路径保护、绑定、分组、备份和原子写入 |
-| 迁移 | [task_asset_sync.py](../agent/task_asset_sync.py)、[legacy_script_bindings.py](../agent/legacy_script_bindings.py)、[PersonalTransfer.cs](../frontend/ScriptStudio/Services/PersonalTransfer.cs) | 公共任务兼容迁移、旧绑定、个人 ZIP 预览/导入与回滚 |
+| 迁移 | [task_asset_sync.py](../agent/task_asset_sync.py)、[task_instance_migration.py](../agent/task_instance_migration.py)、[legacy_script_bindings.py](../agent/legacy_script_bindings.py)、[PersonalTransfer.cs](../frontend/ScriptStudio/Services/PersonalTransfer.cs) | 公共任务兼容迁移、旧绑定、个人 ZIP 预览/导入与回滚 |
 | 专项任务 | [adventure.py](../agent/adventure.py)、[adventure_logic.py](../agent/adventure_logic.py)、[jzld_action.py](../agent/jzld_action.py)、[jzld](../agent/jzld) | 大冒险读题/决策、炼丹识图/决策；复用已有控制器和资源 |
 | 百科/说明 | [GameDatabaseCatalog.cs](../frontend/ScriptStudio/Services/GameDatabaseCatalog.cs)、[PageTourHost.cs](../frontend/ScriptStudio/Services/PageTourHost.cs) | 离线知识数据及页面说明，不借展示行为连接游戏或启动任务 |
 | 窗口/输入 | [window_geometry.py](../agent/window_geometry.py)、[mouse_input.py](../agent/mouse_input.py)、[background_mouse_guard](../native/background_mouse_guard) | 窗口身份/坐标租约、后台输入与所有者释放 |
@@ -162,7 +163,8 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    Page["工作台页面"] --> Client["ScriptStudioClient"]
+    Page["工作台页面"] --> Session["文档会话与选区"] --> Client["ScriptStudioClient"]
+    Service --> Cache["按文件和内容摘要缓存元数据"]
     Client <-->|JSON Lines 请求/响应| Service["StudioService"]
     Service --> Model["RecordingDocument\n校验 / 编辑 / 撤销 / 序列化"]
     Service --> Capture["CaptureSession\n钩子入队 / 焦点 / 暂停"]
@@ -175,6 +177,8 @@ flowchart LR
 ```
 
 服务先串行匹配请求与响应 ID，业务校验失败保留草稿；断线结束本次会话，不让旧响应污染新会话。录制失焦暂停，与后台回放是不同规则。通用播放的截图暂停不禁止独立的倍速切换确认阶段。
+
+脚本工具通过 `view=editor` 请求精简响应，保留默认协议供其他调用方使用。列表每次核对文件内容摘要，缓存只存有界元数据，绑定和可执行性按当前快照计算。保存已有脚本后用 `saved_item` 更新单行，新文件或旧服务走完整刷新。队列中的绑定状态仅供查看，运行计划仍读取当前绑定。
 
 ### 5.3 失败重试与恢复
 
@@ -197,9 +201,83 @@ flowchart TD
 
 挂机的无限刷取/重试与有限的进程恢复预算分属不同机制；挂机不自动开启重启。游戏管理的内存采样只负责请求维护，不能另起输入循环。恢复失败不会再次递归恢复。
 
+[导航生成器](../tools/build_navigation.py)按资源库的 `fixed_probe_margin` 给固定单图模板及其配套色点留出搜索余量。短边为 720 时，水平余量随离左边缘的距离增加。相对定位、排序匹配、心法选中底色、付费确认和关卡地标沿用各自的条件。点击使用当帧的模板匹配框。录制、回放和窗口恢复分别保留初始尺寸，限制物理与归一化的累计偏差。
+
 战前心法沿用任务设置节点的 `mind_method_mode` 和 `mind_method_slot`。宿主队列重复与游戏管理分轮执行各自传递续轮信息，原生任务用入口命中次数区分首轮。Agent 在进关前复用导航访问背包，按用户选定的按钮切换并核对选中底色，再继续原任务。
 
 前端核对本轮状态文件的运行标识和实例标识后，读取 Agent 提供的错误原因与说明。任务日志在自动恢复前显示警告，在最终停止时显示错误、处理建议和求助截图提示。窗口适配失败时显示实测尺寸和目标尺寸。导航定位失败时使用最后一帧判断是否需要提示宽高比偏差。求助截图由用户自行提供。
+
+### 5.4 生存大冒险与策略资产
+
+[自动答题说明](../docs/zh_cn/生存大冒险-使用说明.md)介绍两条路径的使用条件。选项 `生存大冒险答题策略` 由当前实例保存。`assets/interface.json` 中的两项选择把 `strategy` 写到 `生存大冒险_初始化` 的 `custom_action_param`。旧实例缺项按 `dp` 处理。启动前按此选项加载所需模型，接管现有对局时从同一节点读取覆盖参数和游戏管理检查点。
+
+```mermaid
+flowchart TD
+    UI["任务设置 · 答题策略"] --> I["生存大冒险_初始化 的实例参数"]
+    I --> E["大地图、菜单或卡片入口"]
+    I --> T["接管当前题目"]
+    E --> A["adventure.py 初始化当局账本"]
+    T --> A
+    A --> Q["识别事件、题号、六维和历史"]
+    Q --> C{"实例选择"}
+    C -->|dp| DP["adventure_logic.py 动态规划"]
+    C -->|rl| RL["adventure_policy.py 确定性推理"]
+    DP <--> M["按角色保存的 DP 表"]
+    Source["离线训练产物 best.zip 和配套元数据"] --> Export["tools/export_adventure_policy.py"]
+    Export --> NPZ["agent/data/adventure_baseline.npz"]
+    NPZ --> RL
+    DP --> R["Decision 决策及选项框"]
+    RL --> R
+    R --> P["现有答题与结算流程"]
+    P -->|下一题| Q
+    P -->|确认整局结算| F["游戏管理检查点"]
+```
+
+- [adventure.py](../agent/adventure.py) 在同一局复用题库和识别布局。重复题沿用上次选择，不累加两次收益。中途接管使用当前画面和后续已答历史。两条路径均沿用现有结算识别，游戏管理在整局结算后才执行计划维护。
+- [adventure_logic.py](../agent/adventure_logic.py) 在内存中按题号和已抽事件集合分组，组内以六维为键，共享相同分值。180 万状态上限内优先保留计算成本高的开局分支。`debug/exact_cache/` 的 v4 文件逐组存取，兼容 v3 单表。常规新增至少 2 万状态或迁移旧格式时在结算后尝试写回。发生裁剪时，已有表只在开局分支未丢失且覆盖增长时更新。较小的裁剪表不能覆盖完整表。旧版已裁剪且计数偏低的 v3 文件允许按实际条目迁移。发布前复核文件修订，持锁原子替换。
+- [导出工具](../tools/export_adventure_policy.py) 读取 SurvivalRL baseline 的最佳检查点及训练元数据，核对题目、门槛、收益、角色和网络形状，只导出推理所需的数组。当前模型来自 1,000 万步、`single_score`、`all41`，非健康属性下限为零。原检查点 SHA-256 为 `40846ead98bf9d8a1166f0a21114e725e933b2f673ca1f6d2d5baa9c29c96621`。训练项目、优化器和 PyTorch 均不进入客户端。
+- [adventure_policy.py](../agent/adventure_policy.py) 仅在选择 PPO 时校验文件 SHA-256 和规则摘要，使用 NumPy 计算 295 维输入、两个 128 单元隐藏层和 4 个动作分值。开始冒险前无法载入模型会停止并提示改用 DP。模型更新时同步 `MODEL_SHA256`、`RULES_SHA256` 和基准样例，使用 [自检工具](../tools/check_adventure.py) 比较 `assets/data/` 与 `agent/data/` 下的两份 JSON。
+- [任务资源迁移](../agent/task_asset_sync.py) 核对策略文件后计划模型、题库、界面特征、任务选项及各实例数据的更新。完整客户端由 [build_release.py](../tools/build_release.py) 额外核对实现和资源版次。安装后的目录不依赖训练工程。
+
+### 5.5 任务进度与脚本界面
+
+```mermaid
+sequenceDiagram
+    participant Q as 宿主队列
+    participant R as TaskRunReporter
+    participant M as Maa 任务
+    participant A as Python Agent
+    Q->>R: 绑定处理器、队列行和 RunId
+    Q->>M: 追加任务
+    M-->>Q: 原生任务 JobId
+    Q->>R: 关联 JobId
+    M->>A: 任务回调
+    A-->>R: task_progress 阶段、轮次标识与原因码
+    R-->>Q: 更新当前行，忽略过期通知
+    M-->>Q: 任务结果或检查点
+    Q->>R: 结束本轮展示订阅
+```
+
+[TaskRunFeedback.cs](../frontend/ScriptStudio/Services/TaskRunFeedback.cs) 只负责展示。`script_task.py` 输出的可选通知只传受限字段。原生任务的多轮共用一个任务 ID，通过独立轮次标识去重。托管任务由游戏管理在核实检查点后更新计数。宿主允许失败后继续时只计成功的迭代。[队列反馈控件](../frontend/ScriptStudio/Views/UserControls/RunFeedbackView.cs) 只复制预定义原因和建议，不拼接原始日志、窗口标题或文件路径。
+
+任务计划按 `name` 和 `entry` 筛选目标，再合并实例选项。完整脚本目录查询保留全部任务。录制首轮完整解析，后续在输入前复核绑定、模式、文件名与内容摘要。恢复不能换用新修订。
+
+[设置分组](../frontend/ScriptStudio/Helper/TaskOptionSections.cs) 集中处理顺序、折叠摘要和窄窗口布局，持久化选项标识保持不变。[绑定选择器](../frontend/ScriptStudio/Views/Pages/ScriptStudioView.Bindings.cs) 用任务 ID 保存筛选外的选择，向脚本服务传入目录 ID 集合。录制租约只允许所属进程和当前回调释放。[时间轴索引](../frontend/ScriptStudio/Controls/TimelineIndex.cs) 按时间范围定位候选，再纳入跨视口长按和拖动中的事件。
+
+### 5.6 配置保存与恢复
+
+```mermaid
+flowchart LR
+    Form["游戏管理草稿"] --> Change["本次修改的字段"]
+    Batch["任务、选项与历史"] --> Change
+    Change --> Lock["按路径串行并核对修订"]
+    Lock -->|读取失败或同字段冲突| Keep["保留原件，提示处理"]
+    Lock -->|合并不同字段| Temp["同目录临时文件"]
+    Temp -->|原子替换成功| Applied["发布生效值"]
+    Temp -->|失败| Keep
+```
+
+[配置文件操作](../frontend/ScriptStudio/Configuration/ConfigurationFiles.cs)在目标目录的 `.maazmxy4-rollback/` 保留每个文件上一个版本的 `.previous`。旧实例迁移写入目标后才归档原文件，归档以 `.legacy` 结尾。手动导出的个人配置 ZIP 独立管理。
 
 ## 6. 协议与所有权
 
@@ -217,7 +295,11 @@ flowchart TD
 | Maa 查询历史 | NativeTaskHistory 与 Tasker 所有者 | 任务/停止从派发到 Wait 完成持有租约；清理与新租约互斥，取消仍在运行时跳过，下一空闲边界再处理 |
 | 库文件/绑定/分组 | 库锁、修订哈希、原子发布实现 | 保存保留未知字段；同名和并发变化不能覆盖；坏索引诊断而非重置 |
 
+[截图测速](../frontend/ScriptStudio/Services/ScreencapBenchmark.cs) 只复用同一控制器、进程、可见窗口、尺寸和截图方式下 60 秒内有效的耗时。连接变化、失败或目标失效时重新测量。纯回放不创建截图控制器。`agent/view_scale.py` 使用原生控制器句柄区分连接，复用初帧已经满足的 720 短边设置。读取到加载画面后，`enter_stage` 逐步降低轮询频率，保留暂停、遮挡和停止处理。
+
 ## 7. 数据、生成与运行副本
+
+普通日志索引跳过固定状态目录 `debug/task-runs/` 和 `debug/game-management/`。[LogHistory.cs](../frontend/ScriptStudio/Services/LogHistory.cs) 仅在用户请求时统计记录、截图和策略缓存。历史记录清理独立预览，只处理可确认已结束且早于指定保留期的状态文件，删除前核对文件身份和摘要。
 
 日志由宿主 `LoggerHelper` 根据全局 `appsettings.json` 的 `LogRetention.Enabled` 启停一个保留服务，缺项默认开启，所有实例与 Agent 共用该数据目录预算。设置在日志器启动时读取，早于普通实例配置初始化；关闭时不创建监听器或回收任务，运行中关闭则取消并等待旧所有者完成，重新开启先核算积累的日志。设置保存复用宿主写锁、保留未知字段并原子替换，旧内容留唯一备份；设置读取只发生在启动，切换更新内存状态，不进入日志追加路径。手动清空与基础写入、分块仍独立可用。
 
@@ -271,14 +353,31 @@ flowchart LR
 | 草稿、恢复、备份 | 对应服务和迁移模块管理的位置 | 先校验/备份，再原子写入；失败可回滚 |
 | 日志与运行状态 | 运行根 `debug/` 等 | 调查证据，默认不作为公共资产 |
 
-完整任务同步复用 [task_asset_sync.py](../agent/task_asset_sync.py) 与 [sync_task_assets.py](../tools/sync_task_assets.py)。[sync_to_runtime.py](../tools/sync_to_runtime.py)是较窄的答题资源同步工具，不是完整前端安装或全项目发布入口。
+[任务同步命令](../tools/sync_task_assets.py)和[安装程序](../tools/installer/install_support.py)共用 [task_asset_sync.py](../agent/task_asset_sync.py) 的迁移计划。[sync_to_runtime.py](../tools/sync_to_runtime.py) 仅同步答题资源。
+
+```mermaid
+flowchart LR
+    Interface["旧接口 + 新任务定义 + 退役清单"] --> Plan["prepare_task_assets"]
+    Queue["原实例和历史标记"] --> Merge["task_instance_migration.py"]
+    Plan --> Merge
+    Queue --> Legacy["legacy_script_bindings.py"]
+    Plan --> Legacy
+    Merge --> Changes["按文件列出差异"]
+    Legacy --> Changes
+    Changes --> CLI["同步命令预演或备份后写入"]
+    Changes --> Installer["安装程序暂存个人配置差异"]
+```
+
+- 队列按名称和入口匹配。入口变更时只迁移可确定的旧入口及其删除标记。同一入口的多行任务分别保留。新旧入口共存时沿用新入口的设置。
+- 刷取次数输入与原生轮数分别保存。选项排序变化时按候选名称定位，改名时可按唯一标签匹配。旧脚本选择从原实例读取，已有绑定优先。
+- [迁移回归](../tests/test_task_asset_sync.py)覆盖缺省字段、多实例、旧选项转换和并发写入。[安装回归](../tests/test_installer.py)核对安装路径及配置暂存。
 
 ## 8. 构建与交付链
 
 ```mermaid
 flowchart TD
     Manifest["frontend/upstream.json\n固定归档与哈希"] --> Prepare["build_frontend.ps1\n校验 / 按序补丁 / 复制覆盖层"]
-    Patches["frontend/patches"] --> Prepare
+    Patches["frontend/patches 单步或同文件有序多步"] --> Prepare
     Overlay["frontend/ScriptStudio"] --> Prepare
     Prepare --> Frontend["前端程序 + 依赖 + 构建记录"]
     LauncherSource["tools/launcher"] --> LauncherBuild["build_launcher.ps1"]
@@ -300,10 +399,14 @@ flowchart TD
 
 构建过程按清单恢复受管宿主目标再组合补丁；不要直接修改生成缓存。新增目录 `architecture/` 是仓库维护文档，不是运行依赖；不要因为新增说明而扩大客户端的收集范围。操作细节见 [frontend/README.md](../frontend/README.md)、[迁移说明](../docs/zh_cn/个人配置备份与迁移.md)和[发布规范](../docs/zh_cn/更新协议与发布规范.md)。
 
+[setup_runtime.py](../tools/setup_runtime.py) 在目标同一卷的临时目录构建 Python，先交给 [runtime_check.py](../tools/runtime_check.py) 检查包来源并运行两种模型的推理样例。验证成功后才把旧目录改名留存并切换新目录。切换失败时恢复原目录，遇到并发占用保留回退位置。`refresh_roi.py --check` 在内存比较每个坐标源的展开结果，发布校验覆盖全部声明的入口、跨文件链接、模板和录制返回路径。
+
 ## 9. 修改时的定位与验证入口
 
 | 改动 | 先看 | 对应检查 |
 | --- | --- | --- |
+| 生存大冒险 | `adventure.py`、`adventure_logic.py`、`adventure_policy.py` | `test_adventure_policy.py`、`test_adventure_transport.py`、`test_game_management.py`、`tools/check_adventure.py` |
+| 活动与截图复用 | `fuguo_action.py`、`voyage_action.py`、`view_scale.py` | `test_activity_lifecycle.py`、`test_runtime_efficiency.py`、`test_stage_entry_fast.py` |
 | 任务参数、绑定和计次 | `task_catalog.py`、`script_task.py`、`TaskScriptPlan.cs` | `test_task_catalog.py`、`test_script_round.py`、`test_script_bindings.py`、`frontend/tests/TaskOptions/` |
 | 导航/模板/关卡 | 导航库、生成器、`agent/navigation/` | navigation/mainline/arena 相关测试、生成一致性、内存控制器、Agent IPC |
 | 回放/结果保护 | `recording_playback.py`、`battle_outcomes.py` | playback/outcomes/round transport 测试；模拟输入不替代人工验收 |
@@ -317,7 +420,9 @@ flowchart TD
 
 ### 航海寻宝（2.5.3）
 
-任务入口 `航海寻宝_入口` 调用 Agent 动作 `voyage_run`。`agent/voyage_action.py` 将当前控制器绑定的窗口句柄和进程号交给 `agent/voyage/run_zmxy4.py`，并向任务队列返回子进程结果。子进程使用 Maa FramePool 获取画面，用 `agent/voyage/weights/best.onnx` 识别船只，并读取 `agent/voyage/data/scenario.json`。重建内嵌 Python 时，`tools/setup_runtime.py` 按 `tools/voyage-requirements.txt` 安装 Windows x64 航海依赖到 `runtimes/python/voyage-site/`。航海子进程加载该目录。共享的 pywin32 和 Windows 通知组件按 `tools/windows-requirements.txt` 装入标准 site-packages，沿用上游 DLL 查找位置。
+任务从 `航海寻宝_执行日` 进入，按执行日和导航流程到达 `航海寻宝_入口`，再调用 Agent 动作 `voyage_run`。`agent/voyage_action.py` 将当前控制器绑定的窗口句柄和进程号交给 `agent/voyage/run_zmxy4.py`，并向任务队列返回子进程结果。子进程使用 Maa FramePool 获取画面，用 `agent/voyage/weights/best.onnx` 识别船只，并读取 `agent/voyage/data/scenario.json`。重建内嵌 Python 时，`tools/setup_runtime.py` 按 `tools/voyage-requirements.txt` 安装 Windows x64 航海依赖到 `runtimes/python/voyage-site/`。航海子进程加载该目录。共享的 pywin32 和 Windows 通知组件按 `tools/windows-requirements.txt` 装入标准 site-packages，沿用上游 DLL 查找位置。
+
+航海输出即时显示，磁盘按最多 32 行批量追加，并利用已有进程轮询刷新，退出前排空。诊断图默认关闭，`MAAZMXY4_VOYAGE_ROOM_IMAGES=1` 和 `MAAZMXY4_FUGUO_IMAGES=1` 分别启用航海换房和福果来状态图。福果来仅向绑定窗口发送按键，窗口身份变化、取消和持续缺帧都结束当轮。
 
 ## 10. 常见误读
 

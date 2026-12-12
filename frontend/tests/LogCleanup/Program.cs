@@ -28,7 +28,7 @@ internal static class Program
         Directory.CreateDirectory(_evidence);
         _run = Path.Combine(_evidence, "run-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_run);
-        Action[] tests = [PreviewAndProtectedData, ActiveAndChangedFiles, ReplacedIdentity, JunctionAndHardLink, CancelAndForeignPlan, EmptyAndReadOnly, UserFlowAndNarrowLayout, DetachedPreview, RunningTaskAndCleanupOwnership, RetentionSwitchLifecycle];
+        Action[] tests = [HistoryScope, HistoryPreview, PreviewAndProtectedData, ActiveAndChangedFiles, ReplacedIdentity, JunctionAndHardLink, CancelAndForeignPlan, EmptyAndReadOnly, UserFlowAndNarrowLayout, DetachedPreview, RunningTaskAndCleanupOwnership, RetentionSwitchLifecycle];
         if (args.Length > 1 && args[1] == "--ui") tests = [UserFlowAndNarrowLayout, DetachedPreview, RunningTaskAndCleanupOwnership, RetentionSwitchLifecycle];
         AppBuilder.Configure<TestApplication>().UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
         var failed = 0;
@@ -54,6 +54,72 @@ internal static class Program
         Check(result.Deleted == 3 && result.Bytes == 30 && result.Skipped == 0, "Counts and released lengths are accurate");
         Check(protectedFiles.All(p => File.ReadAllText(Path.Combine(root, p)) == "fixture"), "User data, state, screenshots and unknown files survive");
     }
+    private static string History(string root, string state, int age, string bucket = "task-runs", int completed = 1)
+    {
+        var id = Guid.NewGuid().ToString();
+        var time = DateTimeOffset.UtcNow.AddDays(-age);
+        var path = Write(root, $"debug/{bucket}/{id}.json", System.Text.Json.JsonSerializer.Serialize(new {
+            version = 1, instance_id = "fixture", run_id = id, updated_at = time.ToUnixTimeSeconds(),
+            status = state, task_id = "game", completed, total = 1 }));
+        File.SetLastWriteTimeUtc(path, time.UtcDateTime);
+        return path;
+    }
+
+    private static void HistoryScope()
+    {
+        var root = Root();
+        var cleaner = new LogCleanup(root);
+        var rounds = History(root, "success", 35);
+        var management = History(root, "confirmed", 31, "game-management");
+        var changed = History(root, "success", 45);
+        var busy = History(root, "cancelled", 45);
+        var keep = new[] { History(root, "running", 60), History(root, "recoverable", 61), History(root, "unknown", 61),
+            History(root, "confirmed", 38, "game-management", 0), History(root,"running",55,"game-management"),
+            History(root, "success", 29), Write(root, "debug/task-runs/skipped.log"),
+            Write(root, "debug/game-management/sub/skipped.log"), Write(root, "debug/screencap/test/a.png"),
+            Write(root, "debug/on_error/error.jpg"), Write(root, "debug/exact_cache/data.pk.gz") };
+        Write(root,"debug/elsewhere/task-runs/history.log");
+        Write(root,"logs/game-management/application.log");
+        Write(root,"debug/task-runs-backup/stream.log");
+        Check(cleaner.Inspect().Files == 3 && !cleaner.IsLogDirectory(Path.Combine(root,"debug/task-runs/sub"))
+            && !cleaner.IsLogPath(keep[6]) && !cleaner.IsLogPath(keep[7]), "Only the two exact state roots are excluded");
+        var stats = cleaner.MeasureStorage();
+        Check(stats.Images == 14 && stats.Strategy == 7 && stats.Rounds > 0 && stats.Management > 0, "Separate usage totals");
+        var plan = cleaner.InspectHistory(30);
+        Check(plan.Files == 4 && File.Exists(management), "Only explicitly terminal, old, well-formed states are eligible");
+        var stamp = File.GetLastWriteTimeUtc(changed);
+        File.WriteAllText(changed, File.ReadAllText(changed).Replace("success", "running"));
+        File.SetLastWriteTimeUtc(changed, stamp);
+        using var active = File.OpenRead(busy);
+        var result = cleaner.ClearHistory(plan);
+        Check(result.Deleted == 2 && result.Skipped == 2 && !File.Exists(rounds) && !File.Exists(management)
+            && File.Exists(changed) && File.Exists(busy) && keep.All(File.Exists), "Handle ownership, digest, age and scope are respected");
+    }
+
+    private static void HistoryPreview()
+    {
+        var root = Root();
+        var file = History(root, "success", 31);
+        var log = Write(root,"debug/show.log");
+        var view = new LogCleanupView(new LogCleanup(root));
+        var window = new Window { Width = 310, Height = 840, Content = view };
+        window.Show(); Dispatcher.UIThread.RunJobs();
+        var expander = view.GetVisualDescendants().OfType<Expander>().Single();
+        expander.IsExpanded = true;
+        Dispatcher.UIThread.RunJobs();
+        LogRetention.Update(); Dispatcher.UIThread.RunJobs();
+        Check(view.GetVisualDescendants().OfType<TextBlock>().Single(b => b.Name=="LogUsage").Text!.Contains("456 B"),
+            "Active usage is read from current retention");
+        Await(view.MeasureAsync()); Await(view.PreviewHistoryAsync());
+        var days = view.GetVisualDescendants().OfType<ComboBox>().Single(b => b.Name=="HistoryDays");
+        Check(File.Exists(file) && days.SelectedIndex == 1, "History defaults to thirty days and requires confirmation");
+        days.SelectedIndex = 0; Dispatcher.UIThread.RunJobs(); Await(view.ConfirmAsync());
+        Check(File.Exists(file), "Changing retention invalidates a pending preview");
+        Await(view.PreviewHistoryAsync()); Await(view.ConfirmAsync());
+        Check(!File.Exists(file) && File.Exists(log), "History is independent from logs");
+        window.Close();
+    }
+
     private static void ActiveAndChangedFiles()
     {
         var root = Root(); var active = Write(root, "debug/maafw.log"); var changed = Write(root, "logs/changed.log");
@@ -209,6 +275,10 @@ namespace MFAAvalonia.Services
         public static bool FailSave { get; set; }
         public static TaskCompletionSource? Pending { get; set; }
         public static event Action? SettingChanged;
+        public static event Action? UsageChanged;
+        public sealed record Status(long FullScans, long Bytes, int Files, string Error);
+        public static Status? CurrentUsage { get; private set; } = new(1, 123, 1, "");
+        public static void Update() { CurrentUsage = new(1, 456, 2, ""); UsageChanged?.Invoke(); }
         public static int Subscribers => SettingChanged?.GetInvocationList().Length ?? 0;
         public static async Task SetEnabledAsync(bool enabled)
         {

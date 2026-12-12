@@ -1,0 +1,20 @@
+{
+  "path": "MFAAvalonia/Extensions/MaaFW/MaaProcessor.cs",
+  "steps": [
+    {
+      "description": "Build task overrides from the same limits used in validation.",
+      "find": "            ProcessOptions(ref taskModels, options);",
+      "replace": "            ProcessOptions(ref taskModels, MFAAvalonia.Services.TaskRunInputs.Effective(options));"
+    },
+    {
+      "description": "Expose reuse of a still pending preview job without changing the public status contract.",
+      "find": "    public MaaJobStatus? PostScreencapPipelined()\n    {",
+      "replace": "    public MaaJobStatus? PostScreencapPipelined() => PostScreencapPipelined(out _);\n\n    internal MaaJobStatus? PostScreencapPipelined(out bool inFlight)\n    {\n        inFlight = false;"
+    },
+    {
+      "description": "Mark only the existing in-flight preview case, not failures or first submissions.",
+      "find": "                    // 上一帧仍在执行，保持流水线复用，不重复提交\n                    return MaaJobStatus.Succeeded;",
+      "replace": "                    // 上一帧仍在执行，保持流水线复用，不重复提交\n                    inFlight = true;\n                    return MaaJobStatus.Succeeded;"
+    }
+  ]
+}

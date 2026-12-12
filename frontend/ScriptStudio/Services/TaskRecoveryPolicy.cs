@@ -37,6 +37,12 @@ public sealed record TaskAttempt(TaskAttemptStatus Status, string Reason = "")
                 ("与已选择的游戏窗口失去连接。", "确认盒子已打开，在连接设置中重新选择游戏窗口。"),
             "capture_unavailable" or "white_screen" =>
                 (cause == "white_screen" ? "游戏画面持续白屏。" : "连续获取游戏画面失败。", "还原盒子窗口，确认小助手预览能显示游戏画面后重试。"),
+            "navigation_bag_entry_missing" =>
+                ("未识别到背包入口，尚未切换心法。", "请确认背包图标可见、没有遮挡，保持盒子窗口稳定后重试。"),
+            "mind_bag_close_failed" =>
+                ("心法已选中，背包未能关闭。", "请手动关闭背包后重试。"),
+            "mind_method_unconfirmed" =>
+                ("未确认选中目标心法。", "请核对战前准备中的目标心法及解锁情况。"),
             "stage_paused" or "stage_settings_open" =>
                 ("游戏仍在暂停或设置界面。", "关闭设置并恢复游戏后重试。"),
             "recording_changed" or "configuration_or_recording_error" =>
@@ -50,7 +56,16 @@ public sealed record TaskAttempt(TaskAttemptStatus Status, string Reason = "")
             "login_requires_attention" =>
                 ("盒子登录或恢复未完成。", "核对当前登录或存档界面后重试。"),
             "window_layout" => ("盒子窗口没有达到任务要求的尺寸，请还原窗口后重新连接。", ""),
-            "task_failed" => ("本轮任务流程未完成。", "检查游戏画面及此条之前的任务日志。"),
+            "sweep_count_unknown" => ("未读到竞技场剩余挑战次数。", "请确认对手列表和次数可见，再开始扫荡。"),
+            "sweep_target_missing" => ("竞技场仍有次数，但未找到可用的挑战按钮。", "请检查对手列表是否被弹窗遮挡。"),
+            "sweep_limit" => ("扫荡未能用完挑战次数。", "请核对当前次数和对手列表后重试。"),
+            "activity_timeout" => ("活动达到时限仍未识别到结算。", "请检查游戏是否暂停或卡在弹窗中。"),
+            "activity_error" => ("活动流程异常中断。", "请检查活动是否开放，关闭浮窗后重试。"),
+            "adventure_policy_unavailable" => ("所选答题策略无法加载。", "请重新安装同版完整客户端或改选 DP。"),
+            "adventure_stalled" => ("冒险答题长时间没有进展。", "请保留当前局，检查题目和属性是否清晰。"),
+            "unbound_script" => ("任务尚未绑定脚本。", "请在脚本库中选择脚本并绑定当前任务。"),
+            "input_guard_failed" => ("后台输入保护未能正常结束。", "请检查盒子窗口和任务日志后重试。"),
+            "task_failed" => ("本轮任务流程未完成。", "请检查任务起始界面、窗口连接及本轮日志。"),
             _ => (cause, "")
         };
         return string.Join(" ", new[] { string.IsNullOrWhiteSpace(detail) ? summary : detail, action }
@@ -179,12 +194,16 @@ public sealed class TaskWindowReadiness(int expectedPid, TaskWindowIdentity? exp
             _candidate = null;
             return null;
         }
-        if (_candidate != selected.Window)
+        // Compare against the first observation, never accumulate one-pixel drift.
+        var current = selected.Window;
+        if (_candidate == null || current.Handle != _candidate.Handle || current.Identity != _candidate.Identity
+            || !_candidate.ClientSize.CompatibleBounds(current.ClientSize)
+            || !_candidate.OuterSize.NearSize(current.OuterSize))
         {
-            _candidate = selected.Window;
+            _candidate = current;
             _since = elapsed;
         }
-        return elapsed - _since >= TimeSpan.FromSeconds(1) ? _candidate : null;
+        return elapsed - _since >= TimeSpan.FromSeconds(1) ? current : null;
     }
 }
 
@@ -203,6 +222,12 @@ public static class TaskWindowCoordinates
 public readonly record struct TaskWindowSize(int Width, int Height)
 {
     public bool IsValid => Width is >= 1 and <= 32768 && Height is >= 1 and <= 32768;
+    // Keep both bounds aligned with agent/window_geometry.py.
+    private const int SizeTolerance = 8, LayoutTolerance = 8;
+    public bool NearSize(TaskWindowSize other) => IsValid && other.IsValid
+        && Math.Abs(Width - other.Width) <= SizeTolerance && Math.Abs(Height - other.Height) <= SizeTolerance;
+    public bool CompatibleBounds(TaskWindowSize other) => NearSize(other) && SameNormalizedFrame(other);
+
     public bool SameNormalizedFrame(TaskWindowSize other)
     {
         Validate(); other.Validate();
@@ -210,8 +235,8 @@ public readonly record struct TaskWindowSize(int Width, int Height)
         // harmless; changing the aspect ratio would change recorded positions.
         double scale = 720.0 / Math.Min(Width, Height);
         double otherScale = 720.0 / Math.Min(other.Width, other.Height);
-        return Math.Abs(Math.Round(Width * scale) - Math.Round(other.Width * otherScale)) <= 1
-            && Math.Abs(Math.Round(Height * scale) - Math.Round(other.Height * otherScale)) <= 1;
+        return Math.Abs(Math.Round(Width * scale) - Math.Round(other.Width * otherScale)) <= LayoutTolerance
+            && Math.Abs(Math.Round(Height * scale) - Math.Round(other.Height * otherScale)) <= LayoutTolerance;
     }
     public void Validate()
     {

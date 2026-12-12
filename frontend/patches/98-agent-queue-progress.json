@@ -1,0 +1,6 @@
+{
+  "description": "98-agent-queue-progress",
+  "path": "MFAAvalonia/Extensions/MaaFW/AgentHelper.cs",
+  "find": "        if (string.IsNullOrEmpty(line)) return;\n\n        var outData = line;",
+  "replace": "        if (string.IsNullOrEmpty(line)) return;\n\n        if (MFAAvalonia.Services.TaskRunReporter.Consume(processor, line)) return;\n\n        var outData = line;"
+}

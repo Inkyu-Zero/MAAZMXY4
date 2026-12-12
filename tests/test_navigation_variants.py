@@ -94,13 +94,24 @@ class StageVariantNativeTests(unittest.TestCase):
                         if detail.hit:hits.append(task)
                     assert hits==[case['task']],(case,hits)
                     checks.append(case)
+                for case in cases[::3]:
+                    if case["stage"] == 61:  # legacy entry has no province/mode guard
+                        continue
+                    entry = case["task"] + "-关卡入口"
+                    no_province = read_stage_state(FIXTURES, case, province=False)
+                    assert not context.run_recognition(entry, no_province).hit, case
+                    if case["stage"] != 26:
+                        wrong_mode = read_stage_state(FIXTURES, case, normal=False)
+                        assert not context.run_recognition(entry, wrong_mode).hit, case
                 # Removing the map's task button must block even a perfect icon.
                 pixels=read_stage_state(FIXTURES,cases[0]);pixels[600:]=0
                 detail=context.run_recognition(tasks[0]+'-关卡入口',pixels)
                 assert detail is not None and not detail.hit
                 completed.append(True)
                 return True
-        log=ROOT/'.runtime-cache/native-stage-variants';log.mkdir(parents=True,exist_ok=True);Tasker.set_log_dir(log)
+        log = Path(os.environ.get('MAAZMXY4_TEST_LOG_DIR', ROOT/'.runtime-cache'))/'native-stage-variants'
+        log.mkdir(parents=True, exist_ok=True)
+        Tasker.set_log_dir(log)
         resource,controller,tasker=Resource(),Pixels(),Tasker()
         resource.register_custom_recognition('battle_no_revive',NoRevivePrompt())
         self.assertTrue(controller.post_connection().wait().succeeded);controller.set_screenshot_use_raw_size(True)

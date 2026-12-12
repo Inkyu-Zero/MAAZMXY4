@@ -1,0 +1,55 @@
+{
+  "path": "MFAAvalonia/ViewModels/Pages/TaskQueueViewModel.cs",
+  "steps": [
+    {
+      "description": "Validate only active options, including unsaved invalid finite inputs.",
+      "find": "        foreach (var selectOption in options)\n        {\n            if (string.IsNullOrEmpty(selectOption.Name)) continue;",
+      "replace": "        foreach (var selectOption in MFAAvalonia.Services.TaskRunInputs.Effective(options))\n        {\n            if (string.IsNullOrEmpty(selectOption.Name)) continue;\n            if (MFAAvalonia.Services.TaskRunInputs.Error(selectOption) is { } error) return error;"
+    },
+    {
+      "description": "Commit the final selection once per instance, including deselect all.",
+      "find": "        using var _ = BeginUiLogScope(\"SelectAllTasks\");\n        foreach (var task in TaskItemViewModels)\n            task.IsChecked = true;\n        LoggerHelper.UserAction(\"全选任务\", $\"taskCount={TaskItemViewModels.Count}\",\n            operation: \"SelectAllTasks\", instanceId: Processor.InstanceId, instanceName: InstanceName);\n    }\n\n    [RelayCommand]\n    private void SelectNone()\n    {\n        using var _ = BeginUiLogScope(\"SelectNoneTasks\");\n        foreach (var task in TaskItemViewModels)\n            task.IsChecked = false;\n",
+      "replace": "        using var _ = BeginUiLogScope(\"SelectAllTasks\");\n        SetQueueChecked(true);\n        LoggerHelper.UserAction(\"全选任务\", $\"taskCount={TaskItemViewModels.Count}\",\n            operation: \"SelectAllTasks\", instanceId: Processor.InstanceId, instanceName: InstanceName);\n    }\n\n    [RelayCommand]\n    private void SelectNone()\n    {\n        using var _ = BeginUiLogScope(\"SelectNoneTasks\");\n        SetQueueChecked(false);\n"
+    },
+    {
+      "description": "Snapshot controller, resource and task settings in one configuration change.",
+      "find": "    public void PersistConfigurationState()\n    {\n        var instanceConfig = Processor.InstanceConfiguration;\n\n        instanceConfig.SetValue(ConfigurationKeys.CurrentController, CurrentController);\n        instanceConfig.SetValue(ConfigurationKeys.CurrentControllerName, GetCurrentControllerName() ?? string.Empty);\n\n        if (!string.IsNullOrWhiteSpace(CurrentResource))\n        {\n            instanceConfig.SetValue(ConfigurationKeys.Resource, CurrentResource);\n        }\n\n        instanceConfig.SetValue(\n            ConfigurationKeys.TaskItems,\n            TaskItemViewModels\n                .Where(m => !m.IsResourceOptionItem)\n                .Select(m => m.InterfaceItem)\n                .ToList());\n\n        PersistResourceOptionConfiguration(instanceConfig);\n    }\n\n    private void PersistResourceOptionConfiguration(InstanceConfiguration instanceConfig)\n    {\n        var allItems = TaskItemViewModels\n            .Where(m => m.IsResourceOptionItem && m.ResourceItem?.SelectOptions != null)\n            .ToList();\n\n        var globalItem = allItems.FirstOrDefault(m => m.ResourceItem?.Name == \"__GlobalOption__\");\n        if (globalItem?.ResourceItem?.SelectOptions != null)\n        {\n            instanceConfig.SetValue(\n                ConfigurationKeys.GlobalOptionItems,\n                globalItem.ResourceItem.SelectOptions);\n        }\n\n        const string controllerPrefix = \"__ControllerOption__\";\n        var controllerOptionItems = allItems\n            .Where(m => m.ResourceItem?.Name?.StartsWith(controllerPrefix) == true)\n            .ToDictionary(\n                m => m.ResourceItem!.Name![controllerPrefix.Length..],\n                m => m.ResourceItem!.SelectOptions!);\n        if (controllerOptionItems.Count > 0)\n        {\n            instanceConfig.SetValue(\n                ConfigurationKeys.ControllerOptionItems,\n                controllerOptionItems);\n        }\n\n        var resourceOptionItems = allItems\n            .Where(m => m.ResourceItem?.Name != \"__GlobalOption__\" &&\n                        m.ResourceItem?.Name?.StartsWith(controllerPrefix) != true)\n            .ToDictionary(\n                m => m.ResourceItem!.Name ?? string.Empty,\n                m => m.ResourceItem!.SelectOptions!);\n        instanceConfig.SetValue(ConfigurationKeys.ResourceOptionItems, resourceOptionItems);\n    }\n\n",
+      "replace": "    public void PersistConfigurationState() => SaveQueueChanges(includeOptions: true, includeController: true);\n\n"
+    },
+    {
+      "description": "Apply the queue and its preset metadata in a single change.",
+      "find": "        Processor.InstanceConfiguration.SetValue(ConfigurationKeys.TaskItems, savedTaskItems);\n        Processor.InstanceConfiguration.SetValue(ConfigurationKeys.CurrentTasks, currentTaskKeys);\n\n        if (!string.IsNullOrWhiteSpace(preset.Name))\n            Processor.InstanceConfiguration.SetValue(ConfigurationKeys.InstancePresetKey, preset.Name);\n        else\n            Processor.InstanceConfiguration.RemoveValue(ConfigurationKeys.InstancePresetKey);\n    }\n\n",
+      "replace": "        SaveQueuePreset(currentTaskKeys, preset.Name);\n    }\n\n"
+    },
+    {
+      "description": "Keep the displayed generation while its next frame is pending, preserving initial and missing frame handling.",
+      "find": "                var status = Processor.PostScreencapPipelined();",
+      "replace": "                var status = Processor.PostScreencapPipelined(out var inFlight);\n                if (MFAAvalonia.Services.LiveViewFrameGate.CanReusePreview(inFlight, liveViewGeneration,\n                        Interlocked.Read(ref _liveViewDisplayedGeneration), Interlocked.Read(ref _liveViewNoImageSince) != -1))\n                    return;"
+    },
+    {
+      "description": "Expand packed pixels directly into the framebuffer. The native four-channel copy remains unchanged.",
+      "find": "            if (channels == 3)\n            {\n                var srcStride = width * 3;\n                var rowBuffer = ArrayPool<byte>.Shared.Rent(width * dstBytesPerPixel);\n                try\n                {\n                    var srcPtr = (byte*)bgrData;\n                    var rowCopy = Math.Min(width * dstBytesPerPixel, dstStride);\n                    for (var y = 0; y < height; y++)\n                    {\n                        var srcRow = srcPtr + y * srcStride;\n                        for (var x = 0; x < width; x++)\n                        {\n                            var srcIndex = x * 3;\n                            var dstIndex = x * dstBytesPerPixel;\n                            rowBuffer[dstIndex] = srcRow[srcIndex];\n                            rowBuffer[dstIndex + 1] = srcRow[srcIndex + 1];\n                            rowBuffer[dstIndex + 2] = srcRow[srcIndex + 2];\n                            rowBuffer[dstIndex + 3] = 255;\n                        }\n\n                        fixed (byte* rowPtr = rowBuffer)\n                        {\n                            Buffer.MemoryCopy(rowPtr, dstPtr + y * dstStride, dstStride, rowCopy);\n                        }\n                    }\n                }\n                finally\n                {\n                    ArrayPool<byte>.Shared.Return(rowBuffer);\n                }\n\n                return targetBitmap;\n            }\n",
+      "replace": "            if (channels == 3)\n            {\n                var srcStride = checked(width * 3);\n                if (dstStride / dstBytesPerPixel < width) return targetBitmap;\n                var source = (byte*)bgrData;\n                for (var y = 0; y < height; y++)\n                {\n                    var row = new ReadOnlySpan<byte>(source + checked(y * srcStride), srcStride);\n                    var target = new Span<byte>(dstPtr + checked(y * dstStride), dstStride);\n                    MFAAvalonia.Services.LiveViewPixels.Expand(row, target);\n                }\n                return targetBitmap;\n            }\n"
+    },
+    {
+      "description": "Use the queue writer for whole collection replacements.",
+      "find": "        Processor.InstanceConfiguration.SetValue(ConfigurationKeys.TaskItems, value.Where(model => !model.IsResourceOptionItem).Select(model => model.InterfaceItem).ToList());",
+      "replace": "        SaveQueueChanges();"
+    },
+    {
+      "description": "Apply the same manual-only defaults on explicit reset as on initial load.",
+      "find": "        // 清空当前任务列表\n        TaskItemViewModels.Clear();\n\n        // 从 TasksSource 重新填充任务（TasksSource 包含 interface 中定义的原始任务）\n        foreach (var item in Processor.TasksSource)\n        {",
+      "replace": "        var settings = TaskItemViewModels.Where(row => row.IsResourceOptionItem).ToList();\n        TaskItemViewModels.Clear();\n        foreach (var row in settings) TaskItemViewModels.Add(row);\n\n        foreach (var item in Processor.TasksSource)\n        {\n            if (item.InterfaceItem?.DefaultAdd == false) continue;"
+    },
+    {
+      "description": "Publish reset history, selected preset and rows as one operation.",
+      "find": "        Processor.InstanceConfiguration.SetValue(ConfigurationKeys.TaskItems, TaskItemViewModels.ToList().Select(model => model.InterfaceItem));",
+      "replace": "        SaveQueuePreset(TaskItemViewModels\n            .Where(row => !row.IsResourceOptionItem && row.InterfaceItem != null)\n            .Select(row => $\"{row.InterfaceItem!.Name}{TaskLoader.NEW_SEPARATOR}{row.InterfaceItem.Entry}\")\n            .Distinct().ToList(), null);"
+    },
+    {
+      "description": "Keep controller type and name together on a switch.",
+      "find": "        Processor.InstanceConfiguration.SetValue(ConfigurationKeys.CurrentController, value.ToString());\n        Processor.InstanceConfiguration.SetValue(ConfigurationKeys.CurrentControllerName, _savedControllerName ?? string.Empty);",
+      "replace": "        Processor.InstanceConfiguration.SetValues(new()\n        {\n            [ConfigurationKeys.CurrentController] = value.ToString(),\n            [ConfigurationKeys.CurrentControllerName] = _savedControllerName ?? string.Empty\n        });"
+    }
+  ]
+}

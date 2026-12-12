@@ -178,6 +178,12 @@ def validate_launcher(launcher):
         raise ValueError('启动器 SHA-256 不匹配或不是当前源码/图标构建。')
 
 
+ADVENTURE_POLICY_FILES = (
+    'agent/adventure.py', 'agent/adventure_logic.py', 'agent/adventure_policy.py',
+    'agent/data/adventure.json', 'agent/data/adventure_ui.json', 'agent/data/adventure_baseline.npz',
+)
+
+
 def validate_client_resources(root):
     """Reject mixed releases whose UI advertises routes absent from the bundle."""
     import sys
@@ -185,6 +191,15 @@ def validate_client_resources(root):
     from task_catalog import _configuration, task_catalog, node_links, read_document
     interface, nodes = _configuration(Path(root).resolve())
     canonical = read_document(Path(ROOT) / 'assets/interface.json')
+    from task_asset_sync import validate_task_resources
+    validate_task_resources(Path(root).resolve(), canonical['task'])
+    for relative in ADVENTURE_POLICY_FILES:
+        artifact = Path(root) / relative
+        if not artifact.is_file() or artifact.read_bytes() != (Path(ROOT) / relative).read_bytes():
+            raise ValueError('生存大冒险强化学习文件缺失或版本不一致：' + relative)
+    from adventure_policy import verify_model
+    verify_model((Path(root)/'agent/data/adventure_baseline.npz').read_bytes(),
+                 read_document(Path(root)/'agent/data/adventure.json'))
     tasks = {(t['name'], t['entry']): t for t in task_catalog(root, bindings={})}
     checked = []
     for definition in canonical.get('task', []):
@@ -278,7 +293,8 @@ def client_files(root, frontend, python_runtime, launcher, mouse_guard=None):
                  'docs/zh_cn/通用导航迁移与失败重试说明.md', 'docs/zh_cn/2.3.9更新说明.md',
                  'docs/zh_cn/2.4.1-rc.1更新说明.md',
                  'docs/zh_cn/2.5.3更新说明.md', 'docs/zh_cn/2.5.4更新说明.md',
-                 'docs/zh_cn/2.5.5更新说明.md', 'docs/zh_cn/2.5.9-alpha.1更新说明.md'):
+                 'docs/zh_cn/2.5.5更新说明.md', 'docs/zh_cn/2.5.9-alpha.1更新说明.md',
+                 'docs/zh_cn/3.0.0更新说明.md'):
         files.append((root / name, name))
     files = [(source, relative) for source, relative in files
              if not is_local_instructions(Path(relative).name)]
@@ -306,7 +322,7 @@ def build_client(root, frontend, python_runtime, destination, launcher, *, clien
         files += assemble(box_zip, stage)
         import shutil
         for source, relative in files:
-            if relative == 'interface.json' or relative.startswith('resource/'):
+            if relative == 'interface.json' or relative.startswith('resource/') or relative in ADVENTURE_POLICY_FILES:
                 target = stage / relative
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(source, target)
@@ -322,10 +338,13 @@ def build_client(root, frontend, python_runtime, destination, launcher, *, clien
 FILES = [
     ("agent/adventure.py", "agent/adventure.py"),
     ("agent/adventure_logic.py", "agent/adventure_logic.py"),
+    ("agent/adventure_policy.py", "agent/adventure_policy.py"),
+    ("agent/data/adventure_baseline.npz", "agent/data/adventure_baseline.npz"),
+    ("agent/data/adventure.json", "agent/data/adventure.json"),
+    ("agent/data/adventure_ui.json", "agent/data/adventure_ui.json"),
+    ("agent/rolling_log.py", "agent/rolling_log.py"),
     ("agent/mouse_input.py", "agent/mouse_input.py"),
     ("agent/cursor_action.py", "agent/cursor_action.py"),
-    ("assets/data/adventure.json", "assets/data/adventure.json"),
-    ("assets/data/adventure_ui.json", "assets/data/adventure_ui.json"),
     ("assets/resource/base/pipeline/生存大冒险.json", "resource/base/pipeline/生存大冒险.json"),
     ("assets/resource/base/image/继续冒险.png", "resource/base/image/继续冒险.png"),
 ]
@@ -362,8 +381,8 @@ INSTALL_DOC = """# 造梦西游4 · 生存大冒险 自动答题（纯脚本包�
 | 项 | 要求 |
 | --- | --- |
 | MAA 本体 | 造梦西游4 的 MFAAvalonia 整合包（本包不含本体） |
-| Python | 3.9+，需 `pip install MaaFw`（版本要与本体里的 MaaFramework 一致） |
-| 游戏 | 造梦盒子，窗口保持 **720p 默认大小** |
+| Python | 使用同版完整客户端的 Python 3.12、MaaFw 和 NumPy。选择 PPO 时无需安装 PyTorch。 |
+| 游戏 | 选择与当前实例绑定的造梦盒子窗口，保持正常比例。 |
 
 > MaaFw 与 MaaFramework 版本必须匹配：MaaFW 自 v5.5.0 起改变了 IPC 地址，
 > 跨版本会导致 Agent 连接失败。
@@ -377,11 +396,16 @@ INSTALL_DOC = """# 造梦西游4 · 生存大冒险 自动答题（纯脚本包�
    ```
    agent/adventure.py
    agent/adventure_logic.py
+   agent/adventure_policy.py
+   agent/rolling_log.py
+   agent/mouse_input.py
+   agent/cursor_action.py
+   agent/data/adventure_baseline.npz
    resource/base/pipeline/生存大冒险.json
    resource/base/image/继续冒险.png
    resource/announcement/关于本项目.md
-   assets/data/adventure.json
-   assets/data/adventure_ui.json
+   agent/data/adventure.json
+   agent/data/adventure_ui.json
    ```
 
 2. **注册 Agent 模块**：编辑 `agent/main.py`，在已有 import 后加一行：
@@ -392,15 +416,11 @@ INSTALL_DOC = """# 造梦西游4 · 生存大冒险 自动答题（纯脚本包�
    ```
 
 3. **追加任务**：把 `interface_patch.json` 里的 `task` 合并进 `interface.json` 的 `task` 数组；
-   若没有 `agent` 字段，把 `agent` 也一并加上。
+   将补丁的 option 选项合并到同名字段。若没有 `agent` 字段，把 `agent` 也一并加上。
 
-4. **安装依赖**：
+4. **检查基础环境**。此补丁依赖同版助手的公共导航、截图与任务模块。首次安装或跨版本更新时请使用完整客户端。
 
-   ```powershell
-   py -m pip install MaaFw
-   ```
-
-5. **重启 MFAAvalonia**，任务列表里就会出现「生存大冒险·自动答题」。
+5. **重启助手**，打开「生存大冒险·自动答题 → 任务设置 → 答题策略」。默认 DP 首次需要建表，也可选择本地强化学习（PPO）。下次启动任务时生效。
 
 ---
 
@@ -411,12 +431,11 @@ INSTALL_DOC = """# 造梦西游4 · 生存大冒险 自动答题（纯脚本包�
 改成 `ScreenDC` 或 `DXGI_DesktopDup_Window`（改前必须关程序）。
 
 **Agent 启动失败 / 没有 adventure.log**
-确认 `pip install MaaFw` 成功，并检查版本是否与本体匹配。
+请先确认使用同版完整客户端，并检查运行时、前端和资源版本。
 日志位置：`debug/adventure/adventure.log`。
 
 **答题时停住不动**
-脚本遇到识别不出的题目会主动停下（不胡乱点击）。看
-`debug/adventure/collected.jsonl` 里记录的题干，补进 `assets/data/adventure.json` 即可。
+未知题目不会自动点击，请确认题干和属性清晰。若提示模型或题库版本不一致，请换回 DP 或重新安装同版完整客户端。求助时请附游戏画面和本次日志截图，遮住账号与角色名。
 
 ---
 
@@ -436,13 +455,14 @@ def build_interface_patch() -> dict:
         raise SystemExit("assets/interface.json 里找不到任务「生存大冒险·自动答题」")
     return {
         "_说明": [
-            "把下面的 task 追加到你自己的 interface.json 的 task 数组里；",
+            "将 task 合并进任务数组，并将 option 合并到选项字典中。",
             "如果你的 interface.json 还没有 agent 字段，把 agent 也加上。",
             "注意 agent.child_exec：官方包里是 runtimes\\python\\python.exe（包内自带运行时，"
             "解压即用）；",
-            "这种「补丁包」不带运行时，请把 child_exec 改成 py，并先 pip install maa（见上文第 4 步）。",
+            "这种「补丁包」不带运行时。优先保留同版完整客户端的 agent 配置。",
         ],
         "task": [task],
+        "option": {key: iface["option"][key] for key in task["option"]},
         "agent": _agent_for_patch(iface.get("agent")),
     }
 

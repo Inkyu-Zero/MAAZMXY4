@@ -21,6 +21,9 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
+from pathlib import Path
+from uuid import uuid4
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PY_DIR = os.path.join(ROOT, "runtimes", "python")
@@ -47,9 +50,9 @@ SITE_FILES = ["typing_extensions.py", "six.py"]
 def find_system_python() -> str | None:
     """返回系统 Python 3.12 的安装目录（sys.prefix）。"""
     probes = [
-        ["py", "-3.12", "-c", "import sys; print(sys.prefix)"],
-        ["python", "-c", "import sys; print(sys.prefix)"],
-        ["python3", "-c", "import sys; print(sys.prefix)"],
+        ["py", "-3.12", "-c", "import sys; print(sys.prefix) if sys.version_info[:2] == (3, 12) else sys.exit(1)"],
+        ["python", "-c", "import sys; print(sys.prefix) if sys.version_info[:2] == (3, 12) else sys.exit(1)"],
+        ["python3", "-c", "import sys; print(sys.prefix) if sys.version_info[:2] == (3, 12) else sys.exit(1)"],
     ]
     for cmd in probes:
         try:
@@ -66,7 +69,7 @@ def find_system_python() -> str | None:
 
 def has_maa(prefix: str) -> bool:
     r = subprocess.run(
-        [os.path.join(prefix, "python.exe"), "-c",
+        [os.path.join(prefix, "python.exe"), "-B", "-E", "-s", "-P", "-c",
          "import maa, numpy, strenum, cv2; from PIL import Image; print('ok')"],
         capture_output=True, text=True, encoding="utf-8", errors="replace",
         timeout=120,
@@ -79,46 +82,45 @@ def copy_tree(src: str, dst: str, skip: set | None = None) -> int:
     n = 0
     skip = skip or set()
     for base, dirs, files in os.walk(src):
-        dirs[:] = [d for d in dirs if d not in skip]
+        dirs[:] = [d for d in dirs if d not in skip and d != "__pycache__"]
         rel = os.path.relpath(base, src)
         target = dst if rel == "." else os.path.join(dst, rel)
         os.makedirs(target, exist_ok=True)
         for f in files:
-            try:
-                shutil.copy2(os.path.join(base, f), os.path.join(target, f))
-                n += 1
-            except OSError as exc:
-                print("  跳过 %s：%s" % (f, exc))
+            if f.endswith((".pyc", ".pyo")):
+                continue
+            shutil.copy2(os.path.join(base, f), os.path.join(target, f))
+            n += 1
     return n
 
 
-def build(prefix: str) -> int:
-    if os.path.isdir(PY_DIR):
-        print("runtimes/python 已存在，先删除重建…")
-        shutil.rmtree(PY_DIR)
-    os.makedirs(os.path.join(PY_DIR, "Lib", "site-packages"), exist_ok=True)
+def build(prefix: str, destination=None) -> int:
+    """Populate a new directory only. Never clear an existing environment."""
+    destination = os.fspath(destination or PY_DIR)
+    os.makedirs(destination, exist_ok=False)
+    os.makedirs(os.path.join(destination, "Lib", "site-packages"))
 
     print("1) 解释器本体")
     for f in TOP_FILES:
         src = os.path.join(prefix, f)
         if os.path.exists(src):
-            shutil.copy2(src, os.path.join(PY_DIR, f))
+            shutil.copy2(src, os.path.join(destination, f))
             print("   +", f)
 
     print("2) DLLs")
-    n = copy_tree(os.path.join(prefix, "DLLs"), os.path.join(PY_DIR, "DLLs"))
+    n = copy_tree(os.path.join(prefix, "DLLs"), os.path.join(destination, "DLLs"))
     print("   %d 个文件" % n)
     # 保留 Tcl/Tk，维持已有 Python 组件的运行时兼容性。
-    n = copy_tree(os.path.join(prefix, "tcl"), os.path.join(PY_DIR, "tcl"))
+    n = copy_tree(os.path.join(prefix, "tcl"), os.path.join(destination, "tcl"))
     print("   Tcl/Tk: %d 个文件" % n)
 
     print("3) 标准库（跳过 %s）" % "、".join(sorted(LIB_EXCLUDE)))
-    n = copy_tree(os.path.join(prefix, "Lib"), os.path.join(PY_DIR, "Lib"), LIB_EXCLUDE)
+    n = copy_tree(os.path.join(prefix, "Lib"), os.path.join(destination, "Lib"), LIB_EXCLUDE)
     print("   %d 个文件" % n)
 
     print("4) 第三方包")
     sp_src = os.path.join(prefix, "Lib", "site-packages")
-    sp_dst = os.path.join(PY_DIR, "Lib", "site-packages")
+    sp_dst = os.path.join(destination, "Lib", "site-packages")
     for pkg in SITE_PACKAGES:
         src = os.path.join(sp_src, pkg)
         if os.path.isdir(src):
@@ -142,6 +144,64 @@ def build(prefix: str) -> int:
     return 0
 
 
+def install_dependencies(prefix, destination):
+    for requirements, target in (
+        ("windows-requirements.txt", destination / "Lib" / "site-packages"),
+        ("voyage-requirements.txt", destination / "voyage-site"),
+    ):
+        subprocess.run([
+            os.path.join(prefix, "python.exe"), "-B", "-E", "-s", "-m", "pip", "install", "--only-binary=:all:",
+            "--no-deps", "--no-compile", "--upgrade", "--target", str(target),
+            "-r", os.path.join(ROOT, "tools", requirements),
+        ], check=True)
+
+
+def verify_candidate(path):
+    subprocess.run([sys.executable, "-B", os.path.join(ROOT, "tools", "runtime_check.py"),
+                    "--runtime", str(path)], check=True)
+
+
+def _identity(path):
+    if not os.path.lexists(path):
+        return None
+    if path.is_symlink() or (hasattr(path, "is_junction") and path.is_junction()) or not path.is_dir():
+        raise ValueError("运行时目录为链接或非目录，请先核对路径。")
+    stat = path.stat()
+    return stat.st_dev, stat.st_ino, stat.st_mtime_ns
+
+
+def rebuild(prefix, target=None):
+    """Build on the target volume. Keep the original as a rollback directory."""
+    target = Path(target or PY_DIR).absolute()
+    parent = target.parent
+    parent.mkdir(parents=True, exist_ok=True)
+    if parent.resolve() != parent or target.name in ("", ".", ".."):
+        raise ValueError("运行时父目录必须是确定的普通路径。")
+    previous = _identity(target)
+    backup = parent / (".python-rollback-" + uuid4().hex) if previous else None
+    with tempfile.TemporaryDirectory(dir=parent, prefix=".python-build-") as temporary:
+        candidate = Path(temporary) / "python"
+        build(prefix, candidate)
+        install_dependencies(prefix, candidate)
+        verify_candidate(candidate)
+        if _identity(target) != previous or _identity(candidate) is None:
+            raise ValueError("构建期间运行时目录已变化，未切换。")
+        if backup:
+            target.rename(backup)
+        try:
+            candidate.rename(target)
+        except BaseException:
+            if backup:
+                if os.path.lexists(target):
+                    raise RuntimeError(f"目标已被占用，原运行时保留在 {backup}。")
+                try:
+                    backup.rename(target)
+                except OSError as exc:
+                    raise RuntimeError(f"无法还原目录，请从 {backup} 恢复原运行时。") from exc
+            raise
+    return backup
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true", help="只做自检，不重建")
@@ -160,18 +220,15 @@ def main() -> int:
         print("请先执行：  py -3.12 -m pip install maafw numpy strenum pynput Pillow opencv-python")
         return 1
 
-    build(prefix)
-    for requirements, target in (
-        ("windows-requirements.txt", os.path.join(PY_DIR, "Lib", "site-packages")),
-        ("voyage-requirements.txt", os.path.join(PY_DIR, "voyage-site")),
-    ):
-        subprocess.run([
-            os.path.join(prefix, "python.exe"), "-m", "pip", "install", "--only-binary=:all:",
-            "--no-deps", "--no-compile", "--upgrade", "--target", target,
-            "-r", os.path.join(ROOT, "tools", requirements),
-        ], check=True)
-    print("\n重建完成，开始自检…\n")
-    return subprocess.call([sys.executable, os.path.join(ROOT, "tools", "runtime_check.py")])
+    try:
+        backup = rebuild(prefix)
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+        print("运行时重建未完成：", exc)
+        return 1
+    print("候选运行时已通过自检，已切换到", PY_DIR)
+    if backup:
+        print("原运行时备份：", backup)
+    return 0
 
 
 if __name__ == "__main__":

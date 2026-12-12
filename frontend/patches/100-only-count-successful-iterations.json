@@ -1,0 +1,6 @@
+{
+  "description": "100-only-count-successful-iterations",
+  "path": "MFAAvalonia/Helper/ValueType/MFATask.cs",
+  "find": "                            MarkFailed(failureMessage);\n                            return Complete(MFATaskStatus.FAILED);\n                        }\n                    }",
+  "replace": "                            MarkFailed(failureMessage);\n                            return Complete(MFATaskStatus.FAILED);\n                        }\n                        continue;\n                    }"
+}

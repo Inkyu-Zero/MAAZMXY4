@@ -65,21 +65,66 @@ public sealed class ScriptStudioViewModel : ViewModelBase, IDisposable
     public string Name => Document?["name"]?.GetValue<string>() ?? "";
     public double Duration => Document?["duration_ms"]?.GetValue<double>() ?? 0;
     public bool Capturing { get; set; }
+    internal IDisposable? CaptureOwner { get; private set; }
+    internal IDisposable BeginCapture() => CaptureOwner = ScriptStudioGuard.BeginCapture(Client);
+    internal bool EndCapture(IDisposable? owner)
+    {
+        if (!ReferenceEquals(CaptureOwner, owner)) return false;
+        CaptureOwner = null;
+        Capturing = false;
+        owner?.Dispose();
+        return true;
+    }
     public bool CaptureDraft => Document?["capture_draft"]?.GetValue<bool>() == true;
     public event Action? Changed;
 
-    public void Apply(JsonNode snapshot)
+    // A reload replaces a document even when both files are unnamed or have identical operation IDs.
+    public long DocumentSession { get; private set; }
+    public long Revision { get; private set; }
+    public bool Editing { get; private set; }
+    public bool Applying { get; private set; }
+
+    public void Apply(JsonNode snapshot, bool? replaceDocument = null)
     {
-        if (snapshot["empty"]?.GetValue<bool>() == true) { Document = null; Operations.Clear(); }
+        var empty = snapshot["empty"]?.GetValue<bool>() == true;
+        if (empty || Document == null || (replaceDocument ?? (File != snapshot["file"]?.GetValue<string>())))
+            DocumentSession++;
+        Revision++;
+        Applying = true;
+        try
+        {
+            ReplaceSnapshot(snapshot, empty);
+        }
+        finally { Applying = false; }
+        Changed?.Invoke();
+    }
+
+    private void ReplaceSnapshot(JsonNode snapshot, bool empty)
+    {
+        if (empty) { Document = null; Operations.Clear(); }
         else
         {
             Document = snapshot;
+            // Read-only rows borrow their own snapshot. Editors clone a record before changing it.
             Operations.ReplaceAll((snapshot["operations"]?.AsArray() ?? new JsonArray())
-                .Where(item => item != null).Select(item => new StudioOperation { Data = item!.DeepClone() }));
+                .Where(item => item != null).Select(item => new StudioOperation { Data = item! }));
         }
-        Changed?.Invoke();
     }
-    public async Task ChangeAsync(string method, JsonObject? parameters = null) => Apply(await Client.CallAsync(method, parameters));
+
+    public async Task ChangeAsync(string method, JsonObject? parameters = null)
+    {
+        var revision = Revision;
+        Editing = method is "move_many" or "delete_many" or "edit" or "insert" or "undo" or "redo" or "set_duration";
+        try
+        {
+            parameters ??= new JsonObject();
+            parameters["view"] = "editor";
+            var response = await Client.CallAsync(method, parameters);
+            if (revision != Revision) throw new OperationCanceledException("文档已切换，已忽略过期的编辑结果。");
+            Apply(response, method is "load" or "new" or "import" or "discard");
+        }
+        finally { Editing = false; }
+    }
     public IReadOnlyList<string> Diagnostics => Document?["diagnostics"]?.AsArray().Select(n => n?.GetValue<string>() ?? "").ToList() ?? new List<string>();
-    public void Dispose() => Client.Dispose();
+    public void Dispose() { Client.Dispose(); EndCapture(CaptureOwner); }
 }

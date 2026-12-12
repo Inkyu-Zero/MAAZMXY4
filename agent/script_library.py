@@ -17,6 +17,18 @@ _TASK_ID = re.compile(r'[a-z0-9][a-z0-9_-]{0,63}\Z')
 _RESERVED = {'CON', 'PRN', 'AUX', 'NUL', *(f'COM{i}' for i in range(1, 10)), *(f'LPT{i}' for i in range(1, 10))}
 
 
+def read_limited(path, maximum, too_large):
+    """Size the one-shot read to the opened file, never to the per-file safety cap."""
+    with Path(path).open('rb') as stream:
+        size = os.fstat(stream.fileno()).st_size
+        if size > maximum:
+            raise ValueError(too_large)
+        raw = stream.read(size + 1)
+    if len(raw) != size:
+        raise ValueError('脚本库文件在读取期间发生变化，请刷新后重试。')
+    return raw
+
+
 def publish_new_file(temporary, destination):
     """Publish a closed, flushed same-directory file without replacing a name.
 
@@ -98,21 +110,23 @@ def read_binding_records(directory):
     return _bindings_state(directory)[0]
 
 
-def resolve_task_recording(directory, task_id):
+def resolve_task_recording(directory, task_id, *, mode=None):
     task_id = _task_id(task_id)
-    name = read_task_bindings(directory).get(task_id)
-    if name is None:
+    binding = read_binding_records(directory).get(task_id)
+    if binding is None:
         raise ValueError('任务尚未绑定脚本，请在脚本库选择具体任务并绑定已保存文件。')
-    return library_recording_path(directory, name, must_exist=True)
+    if mode and binding['mode'] != mode:
+        raise ValueError('任务绑定方式已变化，请重新开始任务。')
+    return library_recording_path(directory, binding['file'], must_exist=True)
 
 
-def resolve_recording_reference(directory, reference):
+def resolve_recording_reference(directory, reference, *, mode=None):
     """Resolve a native task reference strictly, with no latest/manual fallback."""
     if not isinstance(reference, str) or not reference.strip():
         raise ValueError('任务尚未选择录制脚本。')
     reference = reference.strip()
     if reference.startswith('@task:'):
-        return resolve_task_recording(directory, reference[len('@task:'):])
+        return resolve_task_recording(directory, reference[len('@task:'):], mode=mode)
     if reference == '@selected':
         path = _index_path(directory, '.selected.json')
         if not path.exists():

@@ -1,0 +1,25 @@
+{
+  "path": "MFAAvalonia/Extensions/MaaFW/TaskLoader.cs",
+  "steps": [
+    {
+      "description": "Publish current tasks and the local list together only when the interface loaded.",
+      "find": "        instanceConfig.SetValue(ConfigurationKeys.CurrentTasks, currentTasks);\n        \n        updateList.RemoveAll(d => removeList.Contains(d));\n\n        // 同步保存 TaskItems，确保多实例 fallback 时 CurrentTasks 和 TaskItems 一致\n        // 避免非默认实例通过 fallback 读到已更新的 CurrentTasks 但旧的 TaskItems，\n        // 导致新任务被误判为\"已删除\"\n        // interface 加载失败时 maaInterface?.Task 为 null，此时不保存以免清空配置\n        // 注意：必须用 .ToList() 物化 LINQ 查询，否则存入 Config 字典的是懒惰 IEnumerable，\n        // 后续 GetValue<List<T>> 无法通过类型转换读取，会返回空列表\n        if (maaInterface?.Task != null)\n        {\n            instanceConfig.SetValue(ConfigurationKeys.TaskItems,\n                updateList.Where(m => !m.IsResourceOptionItem).Select(m => m.InterfaceItem).ToList());\n        }\n\n",
+      "replace": "        updateList.RemoveAll(d => removeList.Contains(d));\n        if (maaInterface?.Task != null && !instanceConfig.TrySave(new()\n            {\n                [ConfigurationKeys.CurrentTasks] = currentTasks,\n                [ConfigurationKeys.TaskItems] = updateList.Where(m => !m.IsResourceOptionItem).Select(m => m.InterfaceItem).ToList()\n            }, out _))\n            DispatcherHelper.RunOnMainThread(() => taskQueueViewModel.QueueLoadFailed(currentTasks));\n\n"
+    },
+    {
+      "description": "Keep explicitly empty and manual-only queues empty while populating the add menu.",
+      "find": "        // 添加普通任务项\n        if (drags.Any())\n        {\n            // 过滤掉已存在的资源设置项，避免重复\n            finalItems.AddRange(drags.Where(d => !d.IsResourceOptionItem));\n        }\n        else\n        {\n            finalItems.AddRange(newItems);\n        }\n\n",
+      "replace": "        // SynchronizeTaskItems already added all eligible defaults. The add menu also contains manually added tasks.\n        finalItems.AddRange(drags.Where(d => !d.IsResourceOptionItem));\n\n"
+    },
+    {
+      "description": "Stop automatic migration on unreadable task history.",
+      "find": "        var currentTasks = instanceConfig.GetValue(ConfigurationKeys.CurrentTasks, new List<string>());",
+      "replace": "        if (!instanceConfig.TryReadQueue<string>(ConfigurationKeys.CurrentTasks, out var currentTasks))\n        {\n            DispatcherHelper.RunOnMainThread(() => taskQueueViewModel.QueueLoadFailed());\n            return;\n        }"
+    },
+    {
+      "description": "Stop automatic migration on an unreadable task list.",
+      "find": "            var items = instanceConfig.GetValue(ConfigurationKeys.TaskItems, new List<MaaInterface.MaaInterfaceTask>()) ?? new List<MaaInterface.MaaInterfaceTask>();",
+      "replace": "            if (!instanceConfig.TryReadQueue<MaaInterface.MaaInterfaceTask>(ConfigurationKeys.TaskItems, out var items))\n            {\n                DispatcherHelper.RunOnMainThread(() => taskQueueViewModel.QueueLoadFailed());\n                return;\n            }"
+    }
+  ]
+}

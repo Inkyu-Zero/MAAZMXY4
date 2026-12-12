@@ -2,7 +2,7 @@
 
 import json
 import os
-import py_compile
+from pathlib import Path
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -21,6 +21,8 @@ def check(label, passed, extra=""):
 # 1) JSON 可解析
 json_files = [
     "assets/interface.json",
+    "agent/data/adventure.json",
+    "agent/data/adventure_ui.json",
     "assets/data/adventure.json",
     "assets/data/adventure_ui.json",
     "assets/resource/base/pipeline/生存大冒险.json",
@@ -28,15 +30,15 @@ json_files = [
 data = {}
 for f in json_files:
     try:
-        data[f] = json.load(open(f, encoding="utf-8"))
+        data[f] = json.loads(Path(f).read_bytes())
         check(f"JSON 解析 {f}", True)
     except Exception as exc:
         check(f"JSON 解析 {f}", False, exc)
 
 # 2) Python 语法
-for f in ["agent/adventure.py", "agent/adventure_logic.py", "agent/main.py"]:
+for f in ["agent/adventure.py", "agent/adventure_logic.py", "agent/adventure_policy.py", "agent/main.py"]:
     try:
-        py_compile.compile(f, cfile=os.path.join(os.environ.get("TEMP", "."), "dsh_check.pyc"), doraise=True)
+        compile(Path(f).read_bytes(), f, "exec")
         check(f"Python 语法 {f}", True)
     except Exception as exc:
         check(f"Python 语法 {f}", False, exc)
@@ -50,7 +52,7 @@ for fname in os.listdir(pipeline_dir):
     if not fname.endswith(".json"):
         continue
     try:
-        nodes.update(json.load(open(os.path.join(pipeline_dir, fname), encoding="utf-8")))
+        nodes.update(json.loads((Path(pipeline_dir)/fname).read_bytes()))
     except Exception as exc:
         check(f"JSON 解析 {pipeline_dir}/{fname}", False, exc)
 nodes = set(nodes)
@@ -76,8 +78,10 @@ absent = [n for n in need if n not in nodes]
 check("Agent 依赖的 OCR 节点都存在", not absent, absent)
 
 # 5) adventure_ui.json 的事件特征必须能在题库中找到
-ui = data.get("assets/data/adventure_ui.json", {})
-lib = data.get("assets/data/adventure.json", {})
+ui = data.get("agent/data/adventure_ui.json", {})
+lib = data.get("agent/data/adventure.json", {})
+for filename in ("adventure.json", "adventure_ui.json"):
+    check(f"题库源文件与 Agent 数据一致 {filename}", data.get("assets/data/"+filename) == data.get("agent/data/"+filename))
 lib_events = set((lib.get("events") or {}).keys())
 ui_events = set((ui.get("events") or {}).keys())
 check("ui.events 均存在于题库", ui_events <= lib_events, sorted(ui_events - lib_events))
@@ -113,7 +117,25 @@ check("interface.json 的 task.entry 都存在", not bad, bad)
 sys.path.insert(0, os.path.join(ROOT, "agent"))
 import adventure_logic as logic  # noqa: E402
 
-lib_events = logic.load_events()
+# The UI must select an actual actor in the packaged runtime. This probe runs
+# without importing Maa, Torch or any files from the training repository.
+try:
+    from adventure_policy import load_policy
+    actor = load_policy()
+    option = iface["option"]["生存大冒险答题策略"]
+    task = next(t for t in iface["task"] if t["entry"] == "生存大冒险_入口")
+    modes = [case["pipeline_override"]["生存大冒险_初始化"]["action"]["param"]["custom_action_param"]["strategy"]
+             for case in option["cases"]]
+    check("答题策略包含 DP 和 PPO，默认 DP", "生存大冒险答题策略" in task["option"]
+          and modes == ["dp", "rl"] and option["default_case"] == option["cases"][0]["name"])
+    check("模型覆盖全部角色、题目和阶段", set(actor.roles) == set(logic.CHARACTERS)
+          and set(actor.events) == lib_events and actor.turns.tolist() == [logic.question_stage(i) for i in range(10)])
+    choice = actor.choose(lib["events"], "冒险前没好武器", logic.CHARACTERS["小玉"], 0, "小玉", {}, 0)
+    check("PPO 推理样例", choice.index == 1 and choice.score == 6)
+except Exception as exc:
+    check("答题策略或模型", False, exc)
+
+lib_events = lib.get("events", {})
 samples = [
     (
         "危险任务",
