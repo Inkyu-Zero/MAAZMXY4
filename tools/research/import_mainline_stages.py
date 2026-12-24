@@ -16,8 +16,12 @@ from import_stage_variants import opaque_rectangle, write_json
 ROOT = Path(__file__).resolve().parents[2]
 PROVINCES = [('town1', '南瞻部洲', 122, 1, 16), ('town2', '东胜神洲', 94, 17, 29),
              ('town3', '北俱芦洲', 78, 30, 39), ('town4', '西牛贺洲', 57, 40, 46),
-             ('town5', '幽冥血海', 448, 47, 62), ('town6', '六欲魔天', 35, 63, 65)]
+             ('town5', '幽冥血海', 448, 47, 62), ('town6', '六欲魔天', 44, 63, 66)]
 VIEWPORT = (round(940*SCALE), 720)
+# 魔音幽谷贴着六欲魔天纵向长图的末端。若入口识别窗口仍留在末端，恢复视野
+# 就会从顶部一路滑到底才停下。将该入口的识别窗口固定在画面中带：滚到此处
+# 即停并点击；若地图原本就在底部，stage_view 会先反向拖一次把图标带回这里。
+CENTERED_ENTRY_ROIS = {66: [639, 255, 136, 300]}
 
 
 def icon_patch(image, position=(0,0)):
@@ -134,6 +138,8 @@ def generate(source, root=ROOT):
             x2 = min(VIEWPORT[0],max(b[0]+b[2] for b in boxes)+28)
             y2 = min(VIEWPORT[1],max(b[1]+b[3] for b in boxes)+28)
             roi = [x1,y1,x2-x1,y2-y1]
+            if ident in CENTERED_ENTRY_ROIS:
+                roi = list(CENTERED_ENTRY_ROIS[ident])
             candidates = [dict(type='TemplateMatch',param=dict(
                 template=[v['template'] for v in variants if v['green_mask']==masked],
                 roi=roi,method=5,green_mask=masked)) for masked in (False,True)

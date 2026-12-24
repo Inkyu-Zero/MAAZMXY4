@@ -136,6 +136,24 @@ class StageScrollTests(unittest.TestCase):
         self.assertEqual([action['begin'] for action in actions],[[520,420,1,1],[670,420,1,1]])
         self.assertEqual([action['end'] for action in actions],[[520,20,1,1],[670,20,1,1]])
 
+    def test_moyin_target_reverses_once_when_the_map_already_rests_at_the_bottom(self):
+        recipe=next(r for r in json.loads(DATA.read_text(encoding='utf8'))['maps']
+                    if r['target']=='Mainline_066_Target')
+        self.assertEqual(recipe.get('reverse_end_y'),700)
+        frames=iter(['top','bottom','bottom','middle']);actions=[]
+        def recognize(name,frame):
+            if name==recipe['drag_node']:
+                return SimpleNamespace(hit=True,box=(500,400,40,40) if frame=='top' else (650,455,60,40))
+            return SimpleNamespace(hit=frame=='middle')
+        context=SimpleNamespace(run_recognition=recognize,
+            run_action=lambda name,box,**kw:actions.append(kw['pipeline_override'][name]['action']['param']) or SimpleNamespace(success=True))
+        nav=self.navigator(context,capture=lambda:next(frames))
+        nav.locate=lambda:'task_destination' if nav.recognize(recipe['target']).hit else 'map'
+        self.assertTrue(restore_stage_view(context,nav,recipe['target']))
+        self.assertEqual(len(actions),3)
+        self.assertEqual([action['begin'] for action in actions],[[520,420,1,1],[680,475,1,1],[680,475,1,1]])
+        self.assertEqual([action['end'] for action in actions],[[520,20,1,1],[680,20,1,1],[680,720,1,1]])
+
     def test_no_drag_on_unknown_map_missing_guard_or_cancellation_and_bounded_failure(self):
         recipe = json.loads(DATA.read_text(encoding='utf8'))['maps'][0]
         target = recipe['target']

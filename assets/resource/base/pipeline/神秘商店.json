@@ -24,16 +24,17 @@
                     "settings_node": "Adventure_点设置",
                     "wu_node": "Adventure_识别无双",
                     "map_node": "Adventure_识别世界",
-                    "world_node": "Adventure_识别南瞻部洲"
+                    "world_node": "Adventure_识别南瞻部洲",
+                    "done_node": "神秘商店_判界面"
                 }
             }
         },
         "timeout": 20000,
         "next": [
-            "神秘商店_识别菜单"
+            "神秘商店_入口"
         ],
         "on_error": [
-            "神秘商店_识别菜单"
+            "神秘商店_入口"
         ],
         "$__mpe_code": {
             "position": {
@@ -74,7 +75,13 @@
                 "x": 640,
                 "y": 122
             }
-        }
+        },
+        "post_wait_freezes": {
+            "time": 1000,
+            "timeout": 6000,
+            "rate_limit": 200
+        },
+        "post_delay": 400
     },
     "神秘商店_识别菜单": {
         "recognition": {
@@ -464,5 +471,25 @@
             "神秘商店_入口"
         ],
         "timeout": 120000
+    },
+    "神秘商店_判界面": {
+        "recognition": {
+            "type": "OCR",
+            "param": {
+                "expected": [
+                    "今日剩余购买次数"
+                ],
+                "roi": [
+                    150,
+                    205,
+                    300,
+                    32
+                ]
+            }
+        },
+        "action": {
+            "type": "DoNothing"
+        },
+        "timeout": 2000
     }
 }

@@ -32,6 +32,158 @@ from typing import Any, Dict, List, Optional
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _ROOT = os.path.dirname(_HERE)
+
+# pipeline 里的 roi / target 全是按 1147x720 写的。窗口尺寸一变（1410x885 等），
+# 死坐标就整体偏掉。这里在任务进场时按实际帧尺寸把所有 roi / target 重算一遍，
+# 提交给 MAA —— 这样就不用再去改 controller 的截图尺寸了。
+#
+# 为什么不能靠 set_screenshot_target_short_side 把截图压成 1147x720：
+# MFA 停任务时会自己再发两条 MaaControllerSetOption 恢复 controller 配置，
+# 和截图后处理线程抢着写 image_target_*，12-01 00:14:26 那次闪退就是这么来的。
+_BASE_W = 1147.0
+_BASE_H = 720.0
+_RESCALED: set = set()
+
+
+def _scale_box(box, kx, ky):
+    return [int(round(box[0] * kx)), int(round(box[1] * ky)),
+            max(1, int(round(box[2] * kx))), max(1, int(round(box[3] * ky)))]
+
+
+def _scale_point(pt, kx, ky):
+    return [int(round(pt[0] * kx)), int(round(pt[1] * ky))]
+
+
+def _scale_template(raw_name, kx, ky):
+    """把模板图按 kx/ky 缩一份存到 image/_scaled/，返回相对路径。
+
+    MAA 的 template 路径相对 resource/base/image/，所以这里也用相对路径。
+    缩过的文件按「原名 + 尺寸」命名，同一尺寸只会生成一次。
+    """
+    src = os.path.join(_ROOT, "resource", "base", "image", raw_name)
+    if not os.path.isfile(src):
+        return ""
+    tag = "%dx%d" % (int(round(kx * 100)), int(round(ky * 100)))
+    stem, ext = os.path.splitext(raw_name)
+    out_name = "%s_%s%s" % (stem, tag, ext or ".png")
+    out = os.path.join(_ROOT, "resource", "base", "image", out_name)
+    if os.path.isfile(out):
+        return out_name
+    try:
+        import cv2 as _cv2  # noqa: PLC0415
+        import numpy as _np  # noqa: PLC0415
+        img = _cv2.imdecode(_np.fromfile(src, dtype=_np.uint8), _cv2.IMREAD_UNCHANGED)
+        if img is None:
+            return ""
+        h, w = img.shape[:2]
+        tw, th = max(1, int(round(w * kx))), max(1, int(round(h * ky)))
+        small = _cv2.resize(img, (tw, th), interpolation=_cv2.INTER_AREA)
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        ok, buf = _cv2.imencode(ext or ".png", small)
+        if not ok:
+            return ""
+        buf.tofile(out)
+        return out_name
+    except Exception as error:                           # noqa: BLE001
+        _log("缩模板失败 %s：%s" % (raw_name, error))
+        return ""
+
+
+def rescale_pipeline(context, pipeline_name, frame) -> int:
+    """按实际帧尺寸把 pipeline 里所有 roi / target 重算一遍，返回改了几个节点。
+
+    只改带坐标的字段，其它一律不碰；同一 (controller, 文件, 尺寸) 只算一次。
+    """
+    if frame is None or getattr(frame, "shape", None) is None:
+        return 0
+    try:
+        height, width = int(frame.shape[0]), int(frame.shape[1])
+    except Exception:                                    # noqa: BLE001
+        return 0
+    if width <= 0 or height <= 0:
+        return 0
+    controller = getattr(getattr(context, "tasker", None), "controller", None)
+    key = (id(controller), pipeline_name, width, height)
+    if key in _RESCALED:
+        return 0
+    kx, ky = width / _BASE_W, height / _BASE_H
+    if abs(kx - 1.0) < 0.005 and abs(ky - 1.0) < 0.005:
+        _RESCALED.add(key)
+        _log("坐标重算：%s 已经是 %.0fx%.0f，不用改" % (pipeline_name, width, height))
+        return 0
+
+    path = os.path.join(_ROOT, "resource", "base", "pipeline", pipeline_name)
+    try:
+        with open(path, "r", encoding="utf-8") as fp:
+            data = json.load(fp)
+    except Exception as error:                           # noqa: BLE001
+        _log("坐标重算：读 %s 失败 %s" % (pipeline_name, error))
+        return 0
+
+    overrides = {}
+    for node, body in data.items():
+        if node.startswith("$") or not isinstance(body, dict):
+            continue
+        patch = {}
+        param = body.get("recognition", {})
+        param = param.get("param", {}) if isinstance(param, dict) else {}
+        roi = param.get("roi") if isinstance(param, dict) else None
+        if isinstance(roi, list) and len(roi) == 4:
+            patch.setdefault("recognition", {}).setdefault("param", {})["roi"] = _scale_box(roi, kx, ky)
+            patch["recognition"]["type"] = body["recognition"].get("type")
+
+        act = body.get("action", {})
+        act_param = act.get("param", {}) if isinstance(act, dict) else {}
+        if isinstance(act_param, dict):
+            changed = False
+            for field, fn in (("target", _scale_box), ("begin", _scale_point),
+                              ("end", _scale_point)):
+                val = act_param.get(field)
+                if isinstance(val, list) and len(val) in (2, 4):
+                    patch.setdefault("action", {}).setdefault("param", {})[field] = fn(val, kx, ky)                         if len(val) == 4 else fn(val, kx, ky)
+                    changed = True
+            if changed:
+                patch["action"]["type"] = act.get("type")
+        if patch:
+            overrides[node] = patch
+
+    if not overrides:
+        _RESCALED.add(key)
+        return 0
+    # 光缩 roi 不够：模板图本身也是按 1147 裁的，放到 1410 画面上会小一圈。
+    # 2026-12-07 实测：1410 帧 + 未缩放模板(xunbao 34x42) = 0.6097，
+    # 同一个模板按 1.229 放大到 42x52 之后 = 0.9845，差得很干净。
+    # 但 richanghuodong/ 下有一批是用户直接从游戏窗口（1410）截的，
+    # 那批尺寸就是实际尺寸，再缩反而对不上 —— 所以只对按 1147 裁的那几张缩放。
+    _SCALE_TEMPLATE_NODES = {
+        "迷宫寻宝_识别菜单", "迷宫寻宝_点图标",
+    }
+    for node, patch in list(overrides.items()):
+        param = patch.get("recognition", {}).get("param", {})
+        if patch.get("recognition", {}).get("type") != "TemplateMatch":
+            continue
+        names = data.get(node, {}).get("recognition", {}).get("param", {}).get("template")
+        if not isinstance(names, list) or not names:
+            continue
+        scaled = []
+        for raw in names:
+            if (node not in _SCALE_TEMPLATE_NODES
+                    and str(raw).startswith("richanghuodong/")):
+                scaled.append(raw)          # 用户实测尺寸，不动
+                continue
+            one = _scale_template(raw, kx, ky)
+            scaled.append(one if one else raw)
+        param["template"] = scaled
+
+    try:
+        done = context.override_pipeline(overrides)
+    except Exception as error:                           # noqa: BLE001
+        _log("坐标重算：提交失败 %s" % error)
+        return 0
+    if done:
+        _RESCALED.add(key)
+    _log("坐标重算：%s %.0fx%.0f → 改了 %d 个节点" % (pipeline_name, width, height, len(overrides)))
+    return len(overrides)
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
@@ -672,12 +824,18 @@ def _is_result_panel(context: Context, image: Any) -> bool:
 
     复用 pipeline 里的模板匹配节点，命中即认为结果面板还在。
     """
+    # 不能用「继续冒险」那个模板：它在答题页的分数（0.846）比真结算页（0.766）
+    # 还高，阈值怎么调都会把答题页判成结算页 → 每 0.1 秒点一次 → 自锁乱点。
+    # 改用结算页独有的文案（冒险成功 / 冒险失败 / 直降为0 / 结束冒险）。
     try:
-        detail = context.run_recognition(CONTINUE_NODE, image)
+        pairs = _texts_and_boxes(_ocr_detail(context, image, RESULT_NODE)) or []
     except Exception as exc:  # noqa: BLE001
         _log(f"结果面板检测失败：{type(exc).__name__}: {exc}")
         return False
-    return bool(getattr(detail, "hit", False))
+    if not pairs:
+        return False
+    text = "".join(t for t, _ in pairs)
+    return bool(_result_mark(text))
 
 
 def _match_event(question: str) -> Optional[str]:
@@ -860,6 +1018,7 @@ def _click_end_adventure(context: Context, image: Any) -> bool:
         if "结束冒险" in (text or "") and box:
             bx, by, bw, bh = list(box)[:4]
             try:
+                _wait_stable(context)   # 动画停下再点
                 context.tasker.controller.post_click(
                     int(bx) + int(bw) // 2, int(by) + int(bh) // 2
                 ).wait()
@@ -1112,6 +1271,29 @@ class AdventureGotoMap(CustomAction):
         _log("导航回地图失败：" + str(last))
         return False
 
+
+def _wait_stable(context, tries: int = 12, gap: float = 0.10, diff: float = 1.2):
+    """等画面连续两次几乎一样再返回这一帧；超时就返回最后一帧。
+
+    答题/结算面板是有动画的（选项淡入、积分数字滚动）。动画没停就点击，
+    点到的会是上一帧的位置——这正是"乱点、点到领取奖励"的来源。
+    """
+    prev = None
+    last = None
+    for _ in range(tries):
+        cur = _safe_capture(context)
+        if cur is None:
+            time.sleep(gap)
+            continue
+        last = cur
+        if prev is not None and cur.shape == prev.shape:
+            d = float(abs(cur.astype("int16") - prev.astype("int16")).mean())
+            if d <= diff:
+                return cur
+        prev = cur
+        time.sleep(gap)
+    return last
+
 def _click_box(context, box) -> bool:
     """点识别框中心，用 swipe 而不是 click。
 
@@ -1122,6 +1304,7 @@ def _click_box(context, box) -> bool:
     except Exception:                                 # noqa: BLE001
         return False
     cx, cy = x + w // 2, y + h // 2
+    _wait_stable(context)          # 等动画停下再点，否则点到的是上一帧的位置
     try:
         context.tasker.controller.post_swipe(cx, cy, cx, cy, 80).wait()
         _log("点击 (%d, %d)" % (cx, cy))
@@ -1262,17 +1445,33 @@ class AdventureEntryRoute(CustomAction):
         # 1147x720，pipeline 里按 1147 写的 roi 才站得住。
         # 只设一次：改截图尺寸会触发 MAA 的 Resolution changed 重算，
         # 反复设会闪退。
-        try:
-            from view_scale import ensure_view_scale  # noqa: PLC0415
-            ensure_view_scale(getattr(getattr(context, "tasker", None), "controller", None),
-                              quiet=False)
-        except Exception as error:                      # noqa: BLE001
-            _log("设置截图缩放失败：" + str(error))
+        # 不再改 controller 的截图尺寸：MFA 停任务时会自己恢复 controller
+        # 配置，和截图后处理线程抢着写 image_target_*，12-01 00:14:26 那次
+        # 闪退就是这么来的。改成按实际帧尺寸重算 pipeline 里的 roi / target。
+        # 必须先取帧再重算：rescale_pipeline 要拿实际宽高算缩放系数，
+        # 12-05 01:36 那次把顺序写反了，image 还没赋值就传进去，
+        # 每轮都抛 NameError 被吞成「坐标重算失败」，roi 和模板一直是 1147 的。
         image = None
         try:
             image = capture(context)
         except Exception as error:                      # noqa: BLE001
             _log("入口截图失败：" + str(error))
+        # 把 MFA 真帧落盘一次，用来核对模板/roi 到底是在什么画面上匹配的。
+        if image is not None:
+            try:
+                import cv2 as _cv2                    # noqa: PLC0415
+                _fp = os.path.join(LOG_DIR, "entry_frame.png")
+                _im = getattr(image, "image", image)
+                if not os.path.isfile(_fp):
+                    _cv2.imencode(".png", _im)[1].tofile(_fp)
+                    _log("入口：MFA 真帧已存 entry_frame.png %dx%d"
+                         % (_im.shape[1], _im.shape[0]))
+            except Exception as error:                  # noqa: BLE001
+                _log("入口：存帧失败 " + str(error))
+        try:
+            rescale_pipeline(context, str(conf.get("pipeline") or ""), image)
+        except Exception as error:                      # noqa: BLE001
+            _log("坐标重算失败：" + str(error))
         close_node = str(conf.get("close_node") or "生存大冒险_识别红叉")
         close_click = str(conf.get("close_click_node") or "生存大冒险_点红叉")
         # 通用导航节点做完事要回本任务入口，否则任务会被当成走完
@@ -1318,9 +1517,28 @@ class AdventureEntryRoute(CustomAction):
                 _log("返回地图识别失败：" + str(error))
 
 
+        # 已经站在本任务自己的界面上就别再点右上角那个叉：竞技场、
+        # 斗宠、商店这些界面的右上角是「退出」，点掉人就出去了，下一轮
+        # 又判不到、又点图标进来、又看到叉再点，来回进入退出的死循环。
+        done_node = str(conf.get("done_node") or "")
+        if done_node and image is not None:
+            try:
+                here = context.run_recognition(done_node, image)
+            except Exception as error:                  # noqa: BLE001
+                _log("任务界面判据失败：" + str(error))
+                here = None
+            if getattr(here, "hit", False):
+                _log("入口：已在任务界面 → %s" % done_node)
+                return self._route(context, entry_node, "已在任务界面", done_node)
+
+        # close_node 传 "-" 表示这个任务的界面上不许点红叉。
+        # 迷宫寻宝就是这种：它自己的界面右上角就有一个叉，点了直接退出迷宫，
+        # 白跑一趟还得重进。这类任务只能靠 done_node 判断「已经在里面了」。
+        allow_close = close_node != "-"
+
         # 菜单已经展开时（点过箭头但没点图标），画面上就有「福果来」那行字，
         # 直接交给「点图标」，省掉再点一下箭头把菜单关掉的来回。
-        if image is not None:
+        if image is not None and allow_close:
             try:
                 found = context.run_recognition(close_node, image)
                 if getattr(found, "hit", False) and getattr(found, "box", None):
@@ -1388,10 +1606,34 @@ class AdventureEntryRoute(CustomAction):
                 return self._route(context, entry_node, "右上角没看到箭头", settings_node)
             cx, cy = pt
             try:
+                _wait_stable(context)   # 动画停下再点
                 context.tasker.controller.post_click(cx, cy).wait()
             except Exception as error:                  # noqa: BLE001
                 _log("点箭头失败：" + str(error))
-            time.sleep(0.5)
+            # 菜单是弹出动画，0.5 秒时图标往往还没画出来，直接去点必然扑空。
+            # 这里一直等到 menu_node 真的命中（最多 4 秒），再交给 icon_node。
+            if menu_node:
+                waited = 0.0
+                opened = False
+                for _ in range(20):
+                    time.sleep(0.2)
+                    waited += 0.2
+                    frame = capture(context)
+                    if frame is None:
+                        continue
+                    try:
+                        hit = context.run_recognition(menu_node, frame)
+                    except Exception:                   # noqa: BLE001
+                        hit = None
+                    if getattr(hit, "hit", False):
+                        opened = True
+                        break
+                if opened:
+                    _log("入口：箭头点开菜单，等 %.1f 秒确认图标已出现" % waited)
+                else:
+                    _log("入口：点了箭头但 %.1f 秒内没等到菜单图标" % waited)
+            else:
+                time.sleep(0.8)
             target, reason = icon_node, "已点开菜单"
         # 停在世界地图（云海）时，南瞻部洲入口就在画面下方。导航库那条
         # Nav_WorldNanzhan 也是点这个框，但它要额外走一遍「等条件就绪 + 点完
@@ -1406,6 +1648,7 @@ class AdventureEntryRoute(CustomAction):
                     cx, cy = bx + bw // 2, by + bh // 2
                     _log("入口：在世界地图，点南瞻部洲 (%d, %d)" % (cx, cy))
                     try:
+                        _wait_stable(context)   # 动画停下再点
                         context.tasker.controller.post_click(cx, cy).wait()
                     except Exception as error:          # noqa: BLE001
                         _log("点南瞻部洲失败：" + str(error))
@@ -1454,6 +1697,11 @@ class AdventureEntryRoute(CustomAction):
 
     @staticmethod
     def _route(context, entry_node, why, target):
+        # target 指回入口自己就是自锁：MAA 会反复执行入口、什么都不点。
+        # 这时候别动 next，让 pipeline 里写死的 next 生效。
+        if not target or target == entry_node:
+            _log("入口定位：%s → 原地（不覆盖 next）" % why)
+            return True
         done = context.override_pipeline({entry_node: {"next": [target]}})
         _log("入口定位：%s → %s（覆盖%s）" % (why, target, "成功" if done else "失败"))
         return True
@@ -1477,6 +1725,7 @@ class AdventureEntryRoute(CustomAction):
         controller = context.tasker.controller
         for spot in points[:2]:
             try:
+                _wait_stable(context)   # 动画停下再点
                 controller.post_click(int(spot[0]), int(spot[1])).wait()
             except Exception as error:      # noqa: BLE001
                 _log("点红叉失败：%s" % error)
@@ -1507,6 +1756,7 @@ class AdventureClickSettings(CustomAction):
             x = int(round(width * 0.606))
             y = int(round(height * 0.935))
         _log("没找到「返回地图」，点底部设置 (%d, %d)" % (x, y))
+        _wait_stable(context)   # 动画停下再点
         context.tasker.controller.post_click(x, y).wait()
         # 设置菜单是滑入动画，睡够再交棒，否则「返回地图」那一步会 OCR 落空。
         time.sleep(1.5)
@@ -1555,10 +1805,28 @@ class AdventureClickIcon(CustomAction):
             return False
         x, y, w, h = (int(v) for v in box[:4])
         image = getattr(argv, "image", None)
+        # 把 MAA 真正喂进来的这一帧原样存下来：识别结果和现场对不上时，
+        # 只有这张图能说明到底是谁错了（截图尺寸 / 布局 / 时机）。
+        if image is not None and getattr(image, "size", 0):
+            try:
+                import cv2 as _cv
+                dst = os.path.join(_ROOT, "debug", "maze", "click_frame.png")
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                _cv.imencode(".png", image)[1].tofile(dst)
+                _log("点图标：MAA 帧 %s 已存 debug/maze/click_frame.png" % (image.shape,))
+            except Exception as _e:                  # noqa: BLE001
+                _log("点图标：存帧失败 %s" % _e)
         height = image.shape[0] if image is not None else 720
-        # 文字框中心到图标中心的距离占画面高度的比例（1147x720 下实测 44px）
-        offset = int(round(height * 44.0 / 720.0))
+        # 文字框中心到图标中心的距离占画面高度的比例（1147x720 下实测 44px）。
+        # 用模板匹配时框已经紧贴图标本体，不需要再往上找，传 offset=0。
+        params = _as_dict(getattr(argv, "custom_action_param", None))
+        try:
+            base = int(params.get("offset", 44) or 0)
+        except (TypeError, ValueError):
+            base = 44
+        offset = int(round(height * float(base) / 720.0))
         cx, cy = x + w // 2, y + h // 2 - offset
+        _wait_stable(context)   # 动画停下再点
         context.tasker.controller.post_click(cx, cy).wait()
         _log(f"点图标：文字框 {box} → 点击 ({cx}, {cy})")
         return True
@@ -1715,8 +1983,8 @@ class AdventureResult(CustomRecognition):
             param = _as_dict(getattr(argv, "custom_recognition_param", None))
             phase = (param.get("phase") or "check") if param else "check"
 
-            # 大 ROI 的 OCR 很贵，每轮都跑会拖慢整局：两道前置闸门
-            # 收尾后只剩「点结束冒险 + 停任务」该做：click 阶段不用再跑 OCR，
+            # 大 ROI 的 OCR 很贵，每轮都跑会拖慢整局：唯一的闸门是
+            # 「收尾后只剩点结束冒险」——click 阶段不用再跑 OCR，
             # 但必须返回「命中」把 pipeline 送到下一节点
             # 「结算确认」，由它执行 StopTask 正常收工。
             if STATE.finished and phase == "click":
@@ -1729,12 +1997,13 @@ class AdventureResult(CustomRecognition):
                     box=(1, 1, 3, 3),
                     detail={"phase": "click", "skipped": True},
                 )
-            # stage_seen 是 {阶段: [事件名,...]}，len() 只有阶段数（最多 5），
-            # 要的是「已答题数」→ 把各阶段列表长度加起来。
-            seen = getattr(STATE, "stage_seen", None) or {}
-            done = sum(len(v) for v in seen.values()) if isinstance(seen, dict) else len(seen)
-            if done < 9:
-                return None
+            # 曾经这里还有一道「已记录答题数 < 9 就不跑 OCR」的闸门。
+            # 它把「记录了几题」当成了「打到了第几题」：12-14 00:48 局第 8、
+            # 9 题都没记上（第 8 题选项只读到 2 行，第 9 题画面已是结果面板），
+            # done 停在 8，结算页出现时这里直接 return None、OCR 压根没跑
+            # （maafw 日志「结算确认」只用了 4ms），顶部「冒险成功」认不出来；
+            # 随后继续冒险模板在结算页「领取奖励」按钮上误命中，点出了领奖弹窗。
+            # 结算页独有的文案不会出现在答题页/结果面板，每轮都跑不会误判。
 
             image = getattr(argv, "image", None)
             pairs = _texts_and_boxes(_ocr_detail(context, image, RESULT_NODE)) or []
@@ -1993,6 +2262,7 @@ class AdventureRead(CustomRecognition):
         try:
             _cx = int(box[0]) + int(box[2]) // 2
             _cy = int(box[1]) + int(box[3]) // 2
+            _wait_stable(context)   # 动画停下再点
             context.tasker.controller.post_click(_cx, _cy).wait()
             finish_mouse_operation(context.tasker.controller)
         except Exception as _exc:            # noqa: BLE001

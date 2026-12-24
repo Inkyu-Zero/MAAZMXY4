@@ -27,15 +27,16 @@
                         190
                     ],
                     "map_node": "Adventure_识别世界",
-                    "world_node": "Adventure_识别南瞻部洲"
+                    "world_node": "Adventure_识别南瞻部洲",
+                    "done_node": "扫荡竞技场_判界面"
                 }
             }
         },
         "next": [
-            "扫荡竞技场_识别菜单"
+            "扫荡竞技场_入口"
         ],
         "on_error": [
-            "扫荡竞技场_识别菜单"
+            "扫荡竞技场_入口"
         ],
         "timeout": 20000
     },
@@ -94,7 +95,12 @@
             "扫荡竞技场_入口"
         ],
         "timeout": 1500,
-        "post_delay": 800
+        "post_delay": 400,
+        "post_wait_freezes": {
+            "time": 1000,
+            "timeout": 6000,
+            "rate_limit": 200
+        }
     },
     "扫荡竞技场_结束": {
         "recognition": {
@@ -125,20 +131,22 @@
     },
     "扫荡竞技场_判界面": {
         "recognition": {
-            "type": "DirectHit"
-        },
-        "action": {
-            "type": "Custom",
+            "type": "OCR",
             "param": {
-                "custom_action": "jingjichang_enter_check"
+                "expected": [
+                    "今日剩余挑战次数"
+                ],
+                "roi": [
+                    750,
+                    143,
+                    265,
+                    40
+                ]
             }
         },
-        "next": [
-            "扫荡竞技场_挑战流程"
-        ],
-        "on_error": [
-            "扫荡竞技场_入口"
-        ],
-        "timeout": 800
+        "action": {
+            "type": "DoNothing"
+        },
+        "timeout": 2000
     }
 }

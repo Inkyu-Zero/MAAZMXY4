@@ -17,7 +17,7 @@ def map_frame(stage, state=1, *, normal=True):
     import numpy as np
     from PIL import Image
     sys.path.insert(0,str(ROOT/'tools/research'))
-    from import_scroll_landmarks import bounds_reader
+    from import_scroll_landmarks import bounds_reader, SCALE
     metadata=json.loads((ROOT/'agent/data/navigation/mainline-stages.json').read_text(encoding='utf8'))
     province=next(p for p in metadata['provinces'] if p['id']==stage['town'])
     definitions,bounds,transform=bounds_reader(ET.parse(SOURCE/(stage['town']+'.xml')).getroot())
@@ -34,6 +34,12 @@ def map_frame(stage, state=1, *, normal=True):
         full.alpha_composite(sprite,(round(box[0]),round(box[1])))
     offset=stage['offset']
     offset_y=stage.get('offset_y',0)
+    if stage['id']==66:
+        # 魔音幽谷的入口识别窗口在纵向长图的中带，而不是默认的底端。
+        # 用窗口中心反推一帧它可见时的地图视图，验证识别与点击框。
+        roi=stage['roi']; variant=stage['variants'][0]
+        desired_top=roi[1]+roi[3]/2-variant['box'][3]/2
+        offset_y=offset_y-round((desired_top-variant['box'][1])/SCALE)
     frame=full.crop((offset,offset_y,offset+940,offset_y+590)).resize((1147,720),Image.Resampling.BICUBIC).convert('RGB')
     images=ROOT/'assets/resource/base/image'
     with Image.open(images/'任务.png') as task:frame.paste(task.convert('RGB'),(400,630))
@@ -114,7 +120,7 @@ class MainlineNativeTests(unittest.TestCase):
             resource.override_pipeline({'__MainlineInspect':{'action':{'type':'Custom','param':{'custom_action':'__mainline_inspect'}}}})
             self.assertTrue(tasker.bind(resource,controller))
             self.assertTrue(tasker.post_task('__MainlineInspect').wait().succeeded)
-            self.assertEqual(len(evidence),195)
+            self.assertEqual(len(evidence),198)
             self.assertEqual(errors,[])
 
 

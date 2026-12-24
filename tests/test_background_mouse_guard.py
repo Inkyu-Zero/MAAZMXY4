@@ -35,6 +35,34 @@ class GuardTests(unittest.TestCase):
                 with guard.hold_background_mouse(hwnd=42): sent.append(True)
         self.assertFalse(sent)
         lib.MaaMouseGuardEnd.assert_not_called()
+        # 窗口繁忙以外的错误不拖延、不重试。
+        lib.MaaMouseGuardBegin.assert_called_once_with(42)
+
+    def test_begin_timeout_retries_until_air_pumps_messages(self):
+        lib = SimpleNamespace(MaaMouseGuardBegin=Mock(side_effect=[None, None, 321]),
+                              MaaMouseGuardEnd=Mock(return_value=True))
+        sent = []
+        with patch.object(guard, '_native', return_value=lib), patch.object(guard, '_air_window', return_value=True), \
+             patch.object(guard.ctypes, 'get_last_error', return_value=1460, create=True), \
+             patch.object(guard.time, 'sleep') as sleep:
+            with guard.hold_background_mouse(hwnd=42): sent.append(True)
+        self.assertEqual(sent, [True])
+        self.assertEqual(lib.MaaMouseGuardBegin.call_count, 3)
+        self.assertEqual(sleep.call_count, 2)
+        self.assertEqual(lib.MaaMouseGuardEnd.call_args.args[0], 321)
+
+    def test_begin_timeout_remains_bounded_and_never_sends_input(self):
+        lib = SimpleNamespace(MaaMouseGuardBegin=Mock(return_value=None), MaaMouseGuardEnd=Mock())
+        sent = []
+        with patch.object(guard, '_native', return_value=lib), patch.object(guard, '_air_window', return_value=True), \
+             patch.object(guard.ctypes, 'get_last_error', return_value=1460, create=True), \
+             patch.object(guard.time, 'sleep') as sleep:
+            with self.assertRaisesRegex(RuntimeError, 'Windows 1460.*未发送输入'):
+                with guard.hold_background_mouse(hwnd=42): sent.append(True)
+        self.assertEqual(sent, [])
+        self.assertEqual(lib.MaaMouseGuardBegin.call_count, guard._BEGIN_ATTEMPTS)
+        self.assertEqual(sleep.call_count, guard._BEGIN_ATTEMPTS - 1)
+        lib.MaaMouseGuardEnd.assert_not_called()
 
     def test_missing_module_and_closed_window_fail_before_input(self):
         sent = []

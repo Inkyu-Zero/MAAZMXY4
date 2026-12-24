@@ -47,7 +47,7 @@
         },
         "timeout": 20000,
         "next": [
-            "切换存档_点返回"
+            "切换存档_入口"
         ],
         "on_error": [
             "切换存档_入口"
@@ -113,7 +113,7 @@
             "type": "DoNothing"
         },
         "next": [],
-        "post_delay": 500
+        "post_delay": 12000
     },
     "切换存档_选档1": {
         "action": {

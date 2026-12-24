@@ -4,7 +4,7 @@
     1147,
     720
   ],
-  "configuration_sha256": "b487e68090552a4c1b8b3cf2f15fada42e8d8f66dfab01b849a0b4c0e13a16c2",
+  "configuration_sha256": "4f142bfcd3b2e9ee2c77572135492f3ad116694f241def547f9c6e77ea652199",
   "origin": "Offline cached game SWFs and their FFDec exports; no game input or screenshots.",
   "states": "MovieClipButton frame 1 normal, frame 2 first-enterable, frame 3 hover.",
   "provinces": [
@@ -92,17 +92,17 @@
       "id": "town6",
       "label": "六欲魔天",
       "first": 63,
-      "last": 65,
+      "last": 66,
       "source": {
         "name": "town6",
-        "url": "https://sda.4399.com/4399swf/upload_swf/ftp15/csya/20150127/1/assets/ui/town6_20260803_1.swf",
-        "file": "town6_20260803_1.swf",
-        "sha256": "f0d1b11d210ad3183ee1274dfd63908e4656b5058fb5090d23b3443617487fec",
-        "bytes": 590585,
+        "url": "https://sda.4399.com/4399swf/upload_swf/ftp15/csya/20150127/1/assets/ui/town6_20261221_1.swf",
+        "file": "town6_20261221_1.swf",
+        "sha256": "9c8adb291cde9ffd2836540d8c819f8c18aa1d99b5dd38008c2ffb7227297fec",
+        "bytes": 609390,
         "referer": "https://www.4399.com/flash/zmhj.htm?g=4"
       },
-      "xml_sha256": "80b3aa1dc4097ccdcc37e629fece2bb181baf1165c3e7fc000a22f20fe050388",
-      "container": 35
+      "xml_sha256": "5639af07be356792b24278da9658a13db313a4298aaeb4c450366cab0315b6c6",
+      "container": 44
     }
   ],
   "stages": [
@@ -585,7 +585,7 @@
       "roi": [
         738,
         381,
-        98,
+        97,
         131
       ],
       "variants": [
@@ -638,7 +638,7 @@
           "roi": [
             738,
             381,
-            98,
+            97,
             131
           ],
           "method": 5,
@@ -763,9 +763,9 @@
       "endpoint": null,
       "offset": 0,
       "roi": [
-        652,
+        651,
         308,
-        160,
+        159,
         112
       ],
       "variants": [
@@ -816,9 +816,9 @@
             "navigation/mainline/s008-f3.png"
           ],
           "roi": [
-            652,
+            651,
             308,
-            160,
+            159,
             112
           ],
           "method": 5,
@@ -943,7 +943,7 @@
       "endpoint": null,
       "offset": 0,
       "roi": [
-        308,
+        309,
         374,
         87,
         146
@@ -996,7 +996,7 @@
             "navigation/mainline/s010-f3.png"
           ],
           "roi": [
-            308,
+            309,
             374,
             87,
             146
@@ -1885,7 +1885,7 @@
       "roi": [
         440,
         452,
-        121,
+        120,
         146
       ],
       "variants": [
@@ -1958,7 +1958,7 @@
           "roi": [
             440,
             452,
-            121,
+            120,
             146
           ],
           "method": 5,
@@ -2653,7 +2653,7 @@
       "endpoint": null,
       "offset": 0,
       "roi": [
-        722,
+        721,
         253,
         147,
         105
@@ -2726,7 +2726,7 @@
             "navigation/mainline/s027-f3.png"
           ],
           "roi": [
-            722,
+            721,
             253,
             147,
             105
@@ -2875,7 +2875,7 @@
       "roi": [
         797,
         92,
-        160,
+        159,
         90
       ],
       "variants": [
@@ -2948,7 +2948,7 @@
           "roi": [
             797,
             92,
-            160,
+            159,
             90
           ],
           "method": 5,
@@ -3073,9 +3073,9 @@
       "endpoint": null,
       "offset": 0,
       "roi": [
-        550,
+        551,
         493,
-        183,
+        184,
         143
       ],
       "variants": [
@@ -3146,9 +3146,9 @@
             "navigation/mainline/s031-f3.png"
           ],
           "roi": [
-            550,
+            551,
             493,
-            183,
+            184,
             143
           ],
           "method": 5,
@@ -3183,7 +3183,7 @@
       "endpoint": null,
       "offset": 0,
       "roi": [
-        316,
+        317,
         484,
         130,
         148
@@ -3236,7 +3236,7 @@
             "navigation/mainline/s032-f3.png"
           ],
           "roi": [
-            316,
+            317,
             484,
             130,
             148
@@ -3273,7 +3273,7 @@
       "endpoint": null,
       "offset": 0,
       "roi": [
-        160,
+        159,
         283,
         151,
         155
@@ -3346,7 +3346,7 @@
             "navigation/mainline/s033-f3.png"
           ],
           "roi": [
-            160,
+            159,
             283,
             151,
             155
@@ -3805,7 +3805,7 @@
       "roi": [
         641,
         92,
-        160,
+        159,
         147
       ],
       "variants": [
@@ -3858,7 +3858,7 @@
           "roi": [
             641,
             92,
-            160,
+            159,
             147
           ],
           "method": 5,
@@ -4545,7 +4545,7 @@
       "roi": [
         717,
         190,
-        129,
+        128,
         120
       ],
       "variants": [
@@ -4598,7 +4598,7 @@
           "roi": [
             717,
             190,
-            129,
+            128,
             120
           ],
           "method": 5,
@@ -5173,7 +5173,7 @@
       "endpoint": "right",
       "offset": 560,
       "roi": [
-        191,
+        192,
         209,
         156,
         136
@@ -5226,7 +5226,7 @@
             "navigation/mainline/s053-f3.png"
           ],
           "roi": [
-            191,
+            192,
             209,
             156,
             136
@@ -5971,7 +5971,7 @@
       "endpoint": "right",
       "offset": 560,
       "roi": [
-        659,
+        660,
         424,
         156,
         155
@@ -6024,7 +6024,7 @@
             "navigation/mainline/s061-f3.png"
           ],
           "roi": [
-            659,
+            660,
             424,
             156,
             155
@@ -6061,7 +6061,7 @@
       "endpoint": "right",
       "offset": 560,
       "roi": [
-        433,
+        434,
         544,
         156,
         94
@@ -6114,7 +6114,7 @@
             "navigation/mainline/s062-f3.png"
           ],
           "roi": [
-            433,
+            434,
             544,
             156,
             94
@@ -6153,7 +6153,7 @@
       "roi": [
         814,
         518,
-        160,
+        159,
         132
       ],
       "variants": [
@@ -6206,7 +6206,7 @@
           "roi": [
             814,
             518,
-            160,
+            159,
             132
           ],
           "method": 5,
@@ -6242,7 +6242,7 @@
       "endpoint": "bottom",
       "offset": 0,
       "roi": [
-        542,
+        543,
         348,
         156,
         128
@@ -6295,7 +6295,7 @@
             "navigation/mainline/s064-f3.png"
           ],
           "roi": [
-            542,
+            543,
             348,
             156,
             128
@@ -6393,8 +6393,8 @@
             100,
             90
           ],
-          "sha256": "b9b66a3721c83e233a9560f52d31188f24928e07401a5816258a29707709b56b",
-          "source_frame_sha256": "c723c5fcc04ac0b3eab7f6b96fec59dabfc1a4e08e9b7f8e2d2ab8e4b94b17c9"
+          "sha256": "217eba6dd13f8267dea7077a83865855552b7885231d9f139f2d11c43e6ce58c",
+          "source_frame_sha256": "1388ee44a8af51516f0df959d2072e4216463b5f1b3c11f1bfba6a0e12fbc8fc"
         }
       ],
       "recognition": {
@@ -6410,6 +6410,97 @@
             369,
             156,
             169
+          ],
+          "method": 5,
+          "green_mask": false
+        }
+      },
+      "offset_y": 2124
+    },
+    {
+      "id": 66,
+      "name": "魔音幽谷",
+      "town": "town6",
+      "province": "六欲魔天",
+      "map_url": "liuyu201_moyinyougu",
+      "source_sprite": 43,
+      "source_bounds": [
+        443.45,
+        2080.05,
+        710.45,
+        2263.05
+      ],
+      "scene_layout": {
+        "width": 2400,
+        "height": 2400,
+        "screen_width": 1200,
+        "birth_point": [
+          200.0,
+          2250.0
+        ],
+        "class_type": "",
+        "cartoons": ""
+      },
+      "endpoint": "bottom",
+      "offset": 0,
+      "roi": [
+        639,
+        255,
+        136,
+        300
+      ],
+      "variants": [
+        {
+          "frame": 1,
+          "template": "navigation/mainline/s066-f1.png",
+          "crop": [
+            122,
+            174,
+            100,
+            33
+          ],
+          "green_mask": false,
+          "box": [
+            663,
+            120,
+            100,
+            33
+          ],
+          "sha256": "4895779d2fbeb0379b9636ccf305bd281111ce31878cef5c84b0ab70bb84a5da",
+          "source_frame_sha256": "a8196b044fd616e970eb24b908eb841aaa31057af9f9602cc2e97ca196936f74"
+        },
+        {
+          "frame": 3,
+          "template": "navigation/mainline/s066-f3.png",
+          "crop": [
+            125,
+            174,
+            100,
+            48
+          ],
+          "green_mask": false,
+          "box": [
+            666,
+            120,
+            100,
+            48
+          ],
+          "sha256": "9275595a2780235da99191ed2ec90e5cb5eda8385d1365d06d5f32051fba2001",
+          "source_frame_sha256": "6822481e00fe79bca40400f5a0272c5ae5e350530fad9a24b1da4ea32905bb61"
+        }
+      ],
+      "recognition": {
+        "type": "TemplateMatch",
+        "param": {
+          "template": [
+            "navigation/mainline/s066-f1.png",
+            "navigation/mainline/s066-f3.png"
+          ],
+          "roi": [
+            639,
+            255,
+            136,
+            300
           ],
           "method": 5,
           "green_mask": false

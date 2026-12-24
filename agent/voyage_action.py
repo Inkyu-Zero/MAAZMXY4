@@ -184,7 +184,7 @@ class VoyageRun(CustomAction):
                     _safe_print(line)
                     try:
                         with open(_LOG_FILE, "a", encoding="utf-8") as fp:
-                            fp.write(msg + "\n")
+                            fp.write(line + "\n")
                     except Exception:
                         pass
                 if context.tasker.stopping:

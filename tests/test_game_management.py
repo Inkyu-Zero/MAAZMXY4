@@ -36,7 +36,7 @@ class GameManagementTests(unittest.TestCase):
     def test_all_eleven_recording_tasks_declare_a_single_round_and_actual_counter(self):
         tasks=task_catalog(ROOT,bindings={},overrides={'朱电（琉璃宫）-刷取次数':{'max_hit':37}})
         managed=[t for t in tasks if t['management_profile']]
-        self.assertEqual(len(managed),12+65)
+        self.assertEqual(len(managed),12+66)
         stage=next(t for t in managed if t['name']=='朱电（琉璃宫）')['management_profile']
         self.assertTrue(stage['native_repeat']);self.assertEqual(stage['repeat_limit'],37)
         candle=next(t for t in managed if t['name']=='悬赏（守卫宝烛）')['management_profile']
@@ -295,9 +295,42 @@ class AdventureBoundaryTests(unittest.TestCase):
         with patch.object(self.adventure.time,'monotonic',return_value=200), \
              patch.object(self.adventure,'_locate_options',side_effect=AssertionError('Must stop before reading/clicking')):
             self.assertIsNone(self.adventure.AdventureRead()._analyze(None,SimpleNamespace(image=None)))
-            self.assertIsNone(self.adventure.AdventureRead()._analyze(None,SimpleNamespace(image=None)))
+        self.assertIsNone(self.adventure.AdventureRead()._analyze(None,SimpleNamespace(image=None)))
         state=json.loads(self.path.read_text(encoding='utf8'))
         self.assertEqual((state['status'],state['reason']),('fatal','adventure_stalled'))
+
+    def test_result_panel_recognized_even_without_nine_recorded_questions(self):
+        # 12-14 00:48 局第 8、9 题识别失败只记了 8 题：旧实现的「done<9 不跑
+        # OCR」闸门让结算页的「冒险成功」从未被读到，继续冒险模板反而在
+        # 结算页「领取奖励」按钮上误命中。这里确保结算页始终会被识别。
+        self.adventure.CustomRecognition=SimpleNamespace(AnalyzeResult=lambda **kw:SimpleNamespace(**kw))
+        self.adventure.STATE.stage_seen={0:['危险任务','远洋大船','雪莲幼苗','彪悍虎精',
+                                             '登山黑影','烤机外挂','琉璃宫','水之祖巫']}
+        class Context:
+            def run_recognition(self,node,image):
+                return SimpleNamespace(filtered_results=[
+                    SimpleNamespace(text='冒险成功',box=[500,96,160,60]),
+                    SimpleNamespace(text='获得52积分',box=[600,430,200,40]),
+                ])
+        hit=self.adventure.AdventureResult().analyze(
+            Context(),SimpleNamespace(image=None,custom_recognition_param='{"phase":"check"}'))
+        self.assertIsNotNone(hit, '结算页有「冒险成功」时必须命中，不能被已记录题数挡住')
+        self.assertEqual(hit.detail['mark'],'冒险成功')
+        state=json.loads(self.path.read_text(encoding='utf8'))
+        self.assertEqual((state['status'],state['reason']),('success','adventure_finished'))
+
+    def test_answer_question_page_is_not_mistaken_for_result_panel(self):
+        # 答题页只有题干和选项，不能触发结算收尾，否则第一题就会被提前结束。
+        self.adventure.CustomRecognition=SimpleNamespace(AnalyzeResult=lambda **kw:SimpleNamespace(**kw))
+        self.adventure.STATE.stage_seen={0:['危险任务']}
+        class Context:
+            def run_recognition(self,node,image):
+                return SimpleNamespace(filtered_results=[
+                    SimpleNamespace(text='在阻止通天教主释放十二祖巫过程中',box=[320,240,600,40]),
+                    SimpleNamespace(text='乘船去湖中心一探究竟',box=[340,380,500,40]),
+                ])
+        self.assertIsNone(self.adventure.AdventureResult().analyze(
+            Context(),SimpleNamespace(image=None,custom_recognition_param='{"phase":"check"}')))
 
 
 if __name__=='__main__':unittest.main()

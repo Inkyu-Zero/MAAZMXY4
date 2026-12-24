@@ -24,10 +24,10 @@ class MainlineTasksTests(unittest.TestCase):
         cls.nodes=read('assets/resource/base/pipeline/mainline.json')
 
     def test_all_six_maps_have_exact_complete_add_only_inventory(self):
-        self.assertEqual([s['id'] for s in self.stages],list(range(1,66)))
-        self.assertEqual([sum(s['town']==f'town{i}' for s in self.stages) for i in range(1,7)],[16,13,10,7,16,3])
+        self.assertEqual([s['id'] for s in self.stages],list(range(1,67)))
+        self.assertEqual([sum(s['town']==f'town{i}' for s in self.stages) for i in range(1,7)],[16,13,10,7,16,4])
         tasks=[t for t in self.interface['task'] if t['entry'].startswith('Mainline_')]
-        self.assertEqual(len(tasks),65)
+        self.assertEqual(len(tasks),66)
         for stage,task in zip(self.stages,tasks):
             self.assertEqual(task['entry'],names(stage)['entry'])
             self.assertIs(task['default_add'],False)
@@ -44,7 +44,7 @@ class MainlineTasksTests(unittest.TestCase):
 
     def test_each_stage_reuses_one_round_and_stable_independent_binding(self):
         catalog={task['entry']:task for task in task_catalog(ROOT,bindings={})}
-        self.assertEqual(len(self.nodes),65*4)
+        self.assertEqual(len(self.nodes),66*4)
         for stage in self.stages:
             spec=names(stage);task=catalog[spec['entry']]
             self.assertEqual(task['id'],task_key(spec['name'],spec['entry']))
@@ -92,6 +92,10 @@ class MainlineTasksTests(unittest.TestCase):
             if stage['town']=='town6':
                 recipe=scroll[target]
                 self.assertEqual((recipe['axis'],recipe['end_y'],recipe['max_steps']),('y',20,12))
+                if stage['id']==66:
+                    self.assertEqual(recipe.get('reverse_end_y'),700)
+                else:
+                    self.assertNotIn('reverse_end_y',recipe)
                 self.assertEqual(stage['offset_y'],2124)
                 continue
             if stage['town']!='town5':self.assertNotIn(target,scroll);continue
@@ -99,6 +103,21 @@ class MainlineTasksTests(unittest.TestCase):
             self.assertEqual(recipe['max_steps'],2)
             self.assertEqual(recipe['end_x'],1000 if left else 20)
             self.assertEqual(recipe['drag_node'],'GameManagement_town5_DragBack' if left else 'GameManagement_town5_Drag')
+
+    def test_moyin_target_window_keeps_the_icon_in_the_middle_band(self):
+        stage=next(s for s in self.stages if s['id']==66)
+        roi=stage['roi']
+        self.assertEqual(roi,[639,255,136,300])
+        self.assertEqual(stage['recognition']['param']['roi'],roi)
+        # 从底部回拖（约 offset 2366）后图标 f1/f3 预计出现在 y≈336；
+        # 从顶部第 5 次手势（约 offset 2216）出现在 y≈486，都须在窗口内。
+        for top in (336,486):
+            for variant in stage['variants']:
+                height=variant['box'][3]
+                self.assertGreaterEqual(top,roi[1])
+                self.assertLessEqual(top+height,roi[1]+roi[3])
+                center_x=variant['box'][0]+variant['box'][2]//2
+                self.assertTrue(roi[0] <= center_x <= roi[0]+roi[2])
 
 
 if __name__=='__main__':unittest.main()

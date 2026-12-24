@@ -67,8 +67,13 @@ def build(root=ROOT):
                 max_steps=2,drag_node='GameManagement_town5_DragBack' if left else 'GameManagement_town5_Drag',
                 end_x=1000 if left else 20,view=stage['endpoint']))
         elif stage['town'] == 'town6':
-            scroll['maps'].append(dict(task=spec['name'],target=spec['target'],town='town6',axis='y',
-                max_steps=12,drag_node='GameManagement_town6_Drag',end_y=20,view='bottom'))
+            recipe = dict(task=spec['name'],target=spec['target'],town='town6',axis='y',
+                max_steps=12,drag_node='GameManagement_town6_Drag',end_y=20,view='bottom')
+            if stage['id'] == 66:
+                # 魔音幽谷的入口识别窗口在画面中带。若地图已经停在底部，
+                # 允许恢复流程在确认地形不再移动后反向拖一次到中带。
+                recipe['reverse_end_y'] = 700
+            scroll['maps'].append(recipe)
     by_id = {stage['id']:stage for stage in stages(root)}
     for task in interface['task']:
         if task['name'] in LEGACY_STAGES:

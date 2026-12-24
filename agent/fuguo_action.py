@@ -451,9 +451,10 @@ def _grab(ctx: Context) -> np.ndarray | None:
     # 以前这里用 use_raw_size(True) 关掉了缩放，窗口一变形就全错位。
     # 每帧都确认一次（节流 5 秒）：九转炼丹会把全局开关临时打开，只设一次会漏。
     try:
-        from view_scale import ensure_view_scale
+        pass
+        # 不再改 controller 截图尺寸（会和 MFA 停任务时的配置恢复抢写），
+        # 改成按实际帧尺寸重算 pipeline 的 roi，见 adventure.rescale_pipeline。
 
-        ensure_view_scale(ctrl, quiet=False, throttle=5.0)
     except Exception:                                     # noqa: BLE001
         pass
     job = ctrl.post_screencap()
@@ -1900,7 +1901,7 @@ def _jingjichang_tong(context, frame):
         return None
     cx = (x + mp[0] + tw / 2.0) / kx
     cy = (y + mp[1] + th / 2.0) / ky
-    _log("竞技场找通：点 (%.0f, %.0f)" % (cx, cy))
+    _log("竞技场找通：中心 (%.0f, %.0f)" % (cx, cy))
     return (cx, cy)
 
 

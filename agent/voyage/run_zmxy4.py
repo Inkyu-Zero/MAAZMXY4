@@ -1763,7 +1763,11 @@ def _auto_loop_end_on_success(voyager, target=1):
         # 挑战失败不再自己 recover：recover 想点的按钮在这套「不动光标」的
         # PostMessage 模式下会被跳过，只会原地死循环。直接收工，由 pipeline
         # 的「收尾」节点去点挑战失败页上的「返回地图」。
-        print("[结束] 挑战失败（status=%s），交给 pipeline 点返回地图" % status_code, flush=True)
+        if status_code == -3:
+            print("[结束] 战斗超过 %s 秒没打完（status=-3），交给 pipeline 点返回地图"
+                  % getattr(voyager, "combat_timeout", "?"), flush=True)
+        else:
+            print("[结束] 挑战失败（status=%s），交给 pipeline 点返回地图" % status_code, flush=True)
         return False
     return False
 

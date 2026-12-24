@@ -36,6 +36,8 @@ def restore_stage_view(context, navigator, target):
     # Locate, terrain and the actual drag share a single current observation.
     if getattr(navigator,'deadline',None) is None:
         navigator.deadline = navigator.clock() + 120
+    previous_guard_box = None
+    reversed_once = False
     for step in range(recipe['max_steps'] + 1):
         navigator._check()
         state = navigator.locate()
@@ -58,8 +60,20 @@ def restore_stage_view(context, navigator, target):
             # no scroll-offset estimate or old click coordinate is retained.
             x, y, width, height = guard.box
             cx, cy = int(x + width // 2), int(y + height // 2)
+            end_x, end_y = recipe.get('end_x', cx), recipe.get('end_y', cy)
+            # An entry window in the middle of a tall map can be unreachable
+            # while the map already rests at the far edge the usual gesture
+            # approaches. A frame whose terrain guard did not move is that
+            # boundary: retract once so the icon returns to the window. This
+            # only applies to recipes that opt in; all other maps keep their
+            # original single-direction gestures.
+            unchanged = previous_guard_box is not None and tuple(guard.box) == previous_guard_box
+            if recipe.get('reverse_end_y') is not None and unchanged and not reversed_once:
+                navigator.log('大地图已到边界：反向拖动一次，让关卡图标回到识别区域。')
+                end_x, end_y = recipe.get('end_x', cx), recipe['reverse_end_y']
+                reversed_once = True
             override = {recipe['drag_node']: {'action': {'type': 'Swipe', 'param': {
-                'begin': [cx, cy, 1, 1], 'end': [recipe.get('end_x', cx), recipe.get('end_y', cy), 1, 1],
+                'begin': [cx, cy, 1, 1], 'end': [end_x, end_y, 1, 1],
                 'begin_offset': [0, 0, 0, 0], 'end_offset': [0, 0, 0, 0]}}}}
             result = navigator.perform(recipe['drag_node'],guard,pipeline_override=override)
         else:
@@ -68,6 +82,7 @@ def restore_stage_view(context, navigator, target):
         if not result:
             raise NavigationError('大地图拖动未确认，已停止。', reason='transition_failed')
         if endpoint:
+            previous_guard_box = tuple(guard.box)
             # Native swipe already includes its transition delay. The target
             # includes the map guard, so one new frame also rejects mis-entry.
             if navigator.recognize(target).hit:

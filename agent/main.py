@@ -47,6 +47,13 @@ try:
 except Exception:  # noqa: BLE001
     pass
 
+
+try:
+    # 依赖 fuguo_action 的 _find_hwnd / _tap，必须排在它后面
+    import maze_action  # noqa: F401
+except Exception:  # noqa: BLE001
+    pass
+
 try:
     import view_scale
 except Exception:  # noqa: BLE001
@@ -70,8 +77,12 @@ def main():
 
     # 兜底：控制器每次发事件都把截图缩放设成短边 720（幂等）。
     # 各任务入口还会主动调一次 ensure_view_scale，sink 只是保险。
-    if view_scale is not None:
-        view_scale.install_sink()
+    # 不装 controller sink：MFA 停止任务时会先发 tasker_stopping，sink
+    # 在那个时点还会对 controller 调 set_screenshot_target_short_side，
+    # 而 MAA 内部正在切 controller 状态 —— 12-01 00:14:26 那次闪退就是
+    # 先 handle_tasker_stopping 再连着两条 MaaControllerSetOption
+    # (key=3 / key=2) 之后断掉的。每个任务入口自己会调 ensure_view_scale，
+    # 九转炼丹的 finally 也会调，不需要 sink 兜底。
 
     # 开发期热重载（MAA_DEV_RELOAD=1 才开）：改 agent/*.py 自动断开重连，
     # 不用重启 MFA。默认关闭，不影响正常使用。

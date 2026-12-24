@@ -4,9 +4,16 @@ import ctypes
 from ctypes import wintypes
 from pathlib import Path
 import threading
+import time
 
 _library = None
 _library_lock = threading.Lock()
+# 2026-12-24 19:29 单轮回放前，AIR 线程因窗口重排约 1 秒未处理消息，
+# 1 秒握手恰好超时（Windows 1460），输入尚未发送。Begin 超时会自行撤销
+# 钩子与租约，因此只在明确超时时重新握手；总等待约 3.75 秒，仍保持有界。
+_BEGIN_TIMEOUT = 1460
+_BEGIN_ATTEMPTS = 4
+_BEGIN_RETRY_DELAY = 0.25
 
 
 class MouseGuardError(RuntimeError):
@@ -43,11 +50,12 @@ def _air_window(hwnd):
 
 @contextmanager
 def hold_background_mouse(controller=None, *, hwnd=None):
-    """No screenshots, cursor/window movement, keyboard interception, or retries.
+    """No screenshots, cursor/window movement, or keyboard interception.
 
     Non-Win32 and non-AIR controllers retain their original behavior. Native
     begin pins the target process and excludes simultaneous leases. End runs
-    even when an action fails or cancellation is raised.
+    even when an action fails or cancellation is raised. Only a timed-out
+    begin handshake is retried; no input has been sent at that point.
     """
     if hwnd is None:
         info = getattr(controller, 'info', None)
@@ -60,9 +68,17 @@ def hold_background_mouse(controller=None, *, hwnd=None):
         yield
         return
     lib = _native()
-    session = lib.MaaMouseGuardBegin(hwnd)
+    session = None
+    for attempt in range(_BEGIN_ATTEMPTS):
+        session = lib.MaaMouseGuardBegin(hwnd)
+        if session:
+            break
+        code = ctypes.get_last_error()
+        if code != _BEGIN_TIMEOUT or attempt + 1 >= _BEGIN_ATTEMPTS:
+            break
+        time.sleep(_BEGIN_RETRY_DELAY)
     if not session:
-        raise RuntimeError(f'无法启用目标窗口的后台鼠标保护（Windows {ctypes.get_last_error()}），未发送输入。')
+        raise RuntimeError(f'无法启用目标窗口的后台鼠标保护（Windows {code}），未发送输入。')
     try:
         yield
     finally:

@@ -53,7 +53,7 @@ def standard_views(nodes, metadata):
     """A held endpoint drag, with one bounded correction after a partial move."""
     terrain='GameManagement_town5_Terrain'
     nodes[terrain]['recognition']['param'].update(
-        template=['navigation/scroll/town5-02.png'],roi=[20,410,1020,120])
+        template=['navigation/scroll/town5-02.png'],roi=[19,410,1020,120])
     nodes.pop('GameManagement_town5_TerrainBack',None)
     for recipe in metadata['maps']:
         if recipe['town'] == 'town6':
@@ -81,7 +81,7 @@ def generate(source,root=ROOT):
     fixture_root=root/'tests/fixtures/game-management/scroll';fixture_root.mkdir(parents=True,exist_ok=True)
     metadata=dict(version=1,maps=[],assets=[],state_evidence='Native town areas are restored from curRecord.areaId; levels_container starts at its authored position. Terrain crops exclude every clickable stage bound.')
     nodes={}
-    for town,container,task,axis,steps in [('town5','448','伽岚（万世冥阁）','x',3),('town6','35','贪妄（金蟾宝宫）','y',12)]:
+    for town,container,task,axis,steps in [('town5','448','伽岚（万世冥阁）','x',3),('town6','44','贪妄（金蟾宝宫）','y',12)]:
         origin=sources[town]
         if hashlib.sha256((source/origin['file']).read_bytes()).hexdigest()!=origin['sha256']:raise ValueError('Map checksum changed')
         xml=ET.parse(source/(town+'.xml')).getroot();definitions,bounds,transform=bounds_reader(xml)
@@ -116,7 +116,7 @@ def generate(source,root=ROOT):
         # Include complete 720-scaled patches: x=750 + width=75 reaches
         # 1007 px in town6, and y=420 + height=65 reaches 592 px in town5.
         # The previous right/bottom bounds clipped these visible landmarks.
-        roi=[500,140,500,460] if axis=='x' else [160,350,880,225]
+        roi=[500,140,500,460] if axis=='x' else [159,350,880,225]
         anchor_node='GameManagement_'+town+'_Terrain'
         nodes[anchor_node]=dict(recognition=dict(type='TemplateMatch',param=dict(template=anchors,roi=roi)),action=dict(type='DoNothing'),next=[])
         drag_node='GameManagement_'+town+'_Drag'

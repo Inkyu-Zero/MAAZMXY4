@@ -171,10 +171,10 @@
       "drag_node": "GameManagement_town6_Drag",
       "source": {
         "name": "town6",
-        "url": "https://sda.4399.com/4399swf/upload_swf/ftp15/csya/20150127/1/assets/ui/town6_20260803_1.swf",
-        "file": "town6_20260803_1.swf",
-        "sha256": "f0d1b11d210ad3183ee1274dfd63908e4656b5058fb5090d23b3443617487fec",
-        "bytes": 590585,
+        "url": "https://sda.4399.com/4399swf/upload_swf/ftp15/csya/20150127/1/assets/ui/town6_20261221_1.swf",
+        "file": "town6_20261221_1.swf",
+        "sha256": "9c8adb291cde9ffd2836540d8c819f8c18aa1d99b5dd38008c2ffb7227297fec",
+        "bytes": 609390,
         "referer": "https://www.4399.com/flash/zmhj.htm?g=4"
       },
       "source_bounds": [
@@ -201,6 +201,12 @@
           2340.0,
           358.0,
           2572.0
+        ],
+        [
+          431.45,
+          2068.05,
+          722.45,
+          2275.05
         ]
       ],
       "fixture": "town6.png",
@@ -332,21 +338,21 @@
           2035
         ],
         [
-          590,
+          750,
           2055,
-          665,
+          825,
           2120
         ],
         [
-          510,
+          750,
           2140,
-          585,
+          825,
           2205
         ],
         [
-          470,
+          750,
           2225,
-          545,
+          825,
           2290
         ],
         [
@@ -715,6 +721,17 @@
       "drag_node": "GameManagement_town6_Drag",
       "end_y": 20,
       "view": "bottom"
+    },
+    {
+      "task": "主线（魔音幽谷）",
+      "target": "Mainline_066_Target",
+      "town": "town6",
+      "axis": "y",
+      "max_steps": 12,
+      "drag_node": "GameManagement_town6_Drag",
+      "end_y": 20,
+      "view": "bottom",
+      "reverse_end_y": 700
     }
   ],
   "assets": [
@@ -793,7 +810,7 @@
         335
       ],
       "sha256": "2fca3504fa2d5962290e0e8b9580f90001e61abf979fab9012a6d8ba0cf66131",
-      "source_sha256": "f0d1b11d210ad3183ee1274dfd63908e4656b5058fb5090d23b3443617487fec"
+      "source_sha256": "9c8adb291cde9ffd2836540d8c819f8c18aa1d99b5dd38008c2ffb7227297fec"
     },
     {
       "path": "navigation/scroll/town6-01.png",
@@ -804,7 +821,7 @@
         420
       ],
       "sha256": "327dde157f7a9747b606a6b3ce01d012b4affaf21f9eda917a338876cf8cb3bd",
-      "source_sha256": "f0d1b11d210ad3183ee1274dfd63908e4656b5058fb5090d23b3443617487fec"
+      "source_sha256": "9c8adb291cde9ffd2836540d8c819f8c18aa1d99b5dd38008c2ffb7227297fec"
     },
     {
       "path": "navigation/scroll/town6-02.png",
@@ -815,7 +832,7 @@
         505
       ],
       "sha256": "4d9d90dfab644199ba039bad8c7c1fcd3f15b95ad39c0aa58b23576152d1f973",
-      "source_sha256": "f0d1b11d210ad3183ee1274dfd63908e4656b5058fb5090d23b3443617487fec"
+      "source_sha256": "9c8adb291cde9ffd2836540d8c819f8c18aa1d99b5dd38008c2ffb7227297fec"
     },
     {
       "path": "navigation/scroll/town6-03.png",
@@ -826,7 +843,7 @@
         590
       ],
       "sha256": "65090b64bcf231c7baf72d0b4d85064c5536c39ec692015adc4f45b2641dc31e",
-      "source_sha256": "f0d1b11d210ad3183ee1274dfd63908e4656b5058fb5090d23b3443617487fec"
+      "source_sha256": "9c8adb291cde9ffd2836540d8c819f8c18aa1d99b5dd38008c2ffb7227297fec"
     },
     {
       "path": "navigation/scroll/town6-04.png",
@@ -837,7 +854,7 @@
         675
       ],
       "sha256": "e49785852a1819b8e54fed5c26681d18651bb03ede96fef85317cb08706cc8af",
-      "source_sha256": "f0d1b11d210ad3183ee1274dfd63908e4656b5058fb5090d23b3443617487fec"
+      "source_sha256": "9c8adb291cde9ffd2836540d8c819f8c18aa1d99b5dd38008c2ffb7227297fec"
     },
     {
       "path": "navigation/scroll/town6-05.png",
@@ -848,7 +865,7 @@
         760
       ],
       "sha256": "257d1129958cb1274c0c25243ea4fa3c9309c74eee0387017dc7cb196084e21b",
-      "source_sha256": "f0d1b11d210ad3183ee1274dfd63908e4656b5058fb5090d23b3443617487fec"
+      "source_sha256": "9c8adb291cde9ffd2836540d8c819f8c18aa1d99b5dd38008c2ffb7227297fec"
     },
     {
       "path": "navigation/scroll/town6-06.png",
@@ -859,7 +876,7 @@
         845
       ],
       "sha256": "3446435f5a78744f2efac941186af1982eaaffbec3c59a5971c9fc333b9773e5",
-      "source_sha256": "f0d1b11d210ad3183ee1274dfd63908e4656b5058fb5090d23b3443617487fec"
+      "source_sha256": "9c8adb291cde9ffd2836540d8c819f8c18aa1d99b5dd38008c2ffb7227297fec"
     },
     {
       "path": "navigation/scroll/town6-07.png",
@@ -870,7 +887,7 @@
         930
       ],
       "sha256": "1ac7a008863d3d1eab3ff5ac0645016686d23a26b1b93ed9388549ad73b84e80",
-      "source_sha256": "f0d1b11d210ad3183ee1274dfd63908e4656b5058fb5090d23b3443617487fec"
+      "source_sha256": "9c8adb291cde9ffd2836540d8c819f8c18aa1d99b5dd38008c2ffb7227297fec"
     },
     {
       "path": "navigation/scroll/town6-08.png",
@@ -881,7 +898,7 @@
         1015
       ],
       "sha256": "5dec55260940f642675bf2501fe40088003facc1191e02f140f8f23a16848851",
-      "source_sha256": "f0d1b11d210ad3183ee1274dfd63908e4656b5058fb5090d23b3443617487fec"
+      "source_sha256": "9c8adb291cde9ffd2836540d8c819f8c18aa1d99b5dd38008c2ffb7227297fec"
     },
     {
       "path": "navigation/scroll/town6-09.png",
@@ -892,7 +909,7 @@
         1100
       ],
       "sha256": "d945be3569b33a25c53a2f66fd3ea346d883baa71aee90e3a3ad22ca4453a778",
-      "source_sha256": "f0d1b11d210ad3183ee1274dfd63908e4656b5058fb5090d23b3443617487fec"
+      "source_sha256": "9c8adb291cde9ffd2836540d8c819f8c18aa1d99b5dd38008c2ffb7227297fec"
     },
     {
       "path": "navigation/scroll/town6-10.png",
@@ -903,7 +920,7 @@
         1185
       ],
       "sha256": "6ac08e2334b34b35576210fa4fbfd2d0219c9644d425b79f289da184869d9340",
-      "source_sha256": "f0d1b11d210ad3183ee1274dfd63908e4656b5058fb5090d23b3443617487fec"
+      "source_sha256": "9c8adb291cde9ffd2836540d8c819f8c18aa1d99b5dd38008c2ffb7227297fec"
     },
     {
       "path": "navigation/scroll/town6-11.png",
@@ -914,7 +931,7 @@
         1270
       ],
       "sha256": "b0bb586ebd338aee630e7e6b85695eb90b0c976cec1f51eb113ca342003c4be0",
-      "source_sha256": "f0d1b11d210ad3183ee1274dfd63908e4656b5058fb5090d23b3443617487fec"
+      "source_sha256": "9c8adb291cde9ffd2836540d8c819f8c18aa1d99b5dd38008c2ffb7227297fec"
     },
     {
       "path": "navigation/scroll/town6-12.png",
@@ -925,7 +942,7 @@
         1355
       ],
       "sha256": "1188829997fb695fb6136b8c06cd2e6066ff793976262f32377e2baf3a5f6f3b",
-      "source_sha256": "f0d1b11d210ad3183ee1274dfd63908e4656b5058fb5090d23b3443617487fec"
+      "source_sha256": "9c8adb291cde9ffd2836540d8c819f8c18aa1d99b5dd38008c2ffb7227297fec"
     },
     {
       "path": "navigation/scroll/town6-13.png",
@@ -936,7 +953,7 @@
         1440
       ],
       "sha256": "777efde150de2f4318e0f3c2145c5266fdc500a46634859981d60816572da596",
-      "source_sha256": "f0d1b11d210ad3183ee1274dfd63908e4656b5058fb5090d23b3443617487fec"
+      "source_sha256": "9c8adb291cde9ffd2836540d8c819f8c18aa1d99b5dd38008c2ffb7227297fec"
     },
     {
       "path": "navigation/scroll/town6-14.png",
@@ -947,7 +964,7 @@
         1525
       ],
       "sha256": "d6d76b8bcfd7b6d4a02e15ab7156dde932263752298eef28749a18e01af5f214",
-      "source_sha256": "f0d1b11d210ad3183ee1274dfd63908e4656b5058fb5090d23b3443617487fec"
+      "source_sha256": "9c8adb291cde9ffd2836540d8c819f8c18aa1d99b5dd38008c2ffb7227297fec"
     },
     {
       "path": "navigation/scroll/town6-15.png",
@@ -958,7 +975,7 @@
         1610
       ],
       "sha256": "8cad3c43a954856a28ad5262f7c66acb6918d087e515ce0a00a37cdccd2b0a1e",
-      "source_sha256": "f0d1b11d210ad3183ee1274dfd63908e4656b5058fb5090d23b3443617487fec"
+      "source_sha256": "9c8adb291cde9ffd2836540d8c819f8c18aa1d99b5dd38008c2ffb7227297fec"
     },
     {
       "path": "navigation/scroll/town6-16.png",
@@ -969,7 +986,7 @@
         1695
       ],
       "sha256": "0aac4309864ca28533de217d1451c193d348061cde2b91e02df8d12284bfa588",
-      "source_sha256": "f0d1b11d210ad3183ee1274dfd63908e4656b5058fb5090d23b3443617487fec"
+      "source_sha256": "9c8adb291cde9ffd2836540d8c819f8c18aa1d99b5dd38008c2ffb7227297fec"
     },
     {
       "path": "navigation/scroll/town6-17.png",
@@ -980,7 +997,7 @@
         1780
       ],
       "sha256": "3f79807cf2b5b7a9942c9950c196db8999dda24e2aeb2c2ba2636c49e17efc88",
-      "source_sha256": "f0d1b11d210ad3183ee1274dfd63908e4656b5058fb5090d23b3443617487fec"
+      "source_sha256": "9c8adb291cde9ffd2836540d8c819f8c18aa1d99b5dd38008c2ffb7227297fec"
     },
     {
       "path": "navigation/scroll/town6-18.png",
@@ -991,7 +1008,7 @@
         1865
       ],
       "sha256": "f4f2897339a7e9970e950eff7c565015dcdb71db98733f210aacf419425f8a5c",
-      "source_sha256": "f0d1b11d210ad3183ee1274dfd63908e4656b5058fb5090d23b3443617487fec"
+      "source_sha256": "9c8adb291cde9ffd2836540d8c819f8c18aa1d99b5dd38008c2ffb7227297fec"
     },
     {
       "path": "navigation/scroll/town6-19.png",
@@ -1002,7 +1019,7 @@
         1950
       ],
       "sha256": "60271fd8451a990d3794862621642d18e1769d02a510838aea96200186312aeb",
-      "source_sha256": "f0d1b11d210ad3183ee1274dfd63908e4656b5058fb5090d23b3443617487fec"
+      "source_sha256": "9c8adb291cde9ffd2836540d8c819f8c18aa1d99b5dd38008c2ffb7227297fec"
     },
     {
       "path": "navigation/scroll/town6-20.png",
@@ -1013,40 +1030,40 @@
         2035
       ],
       "sha256": "612f7ec9ee358241eab0b83c90eb294a14899f230feb7f84988be2a3868ff467",
-      "source_sha256": "f0d1b11d210ad3183ee1274dfd63908e4656b5058fb5090d23b3443617487fec"
+      "source_sha256": "9c8adb291cde9ffd2836540d8c819f8c18aa1d99b5dd38008c2ffb7227297fec"
     },
     {
       "path": "navigation/scroll/town6-21.png",
       "crop": [
-        590,
+        750,
         2055,
-        665,
+        825,
         2120
       ],
-      "sha256": "316b0920bf3c925210dfefce8268d0b9a2e351a945f2a45da1e9ea104bce502c",
-      "source_sha256": "f0d1b11d210ad3183ee1274dfd63908e4656b5058fb5090d23b3443617487fec"
+      "sha256": "192b131460a639bf7926af0a5ce46aade24ad37512420fcee49ecbc32b9c1162",
+      "source_sha256": "9c8adb291cde9ffd2836540d8c819f8c18aa1d99b5dd38008c2ffb7227297fec"
     },
     {
       "path": "navigation/scroll/town6-22.png",
       "crop": [
-        510,
+        750,
         2140,
-        585,
+        825,
         2205
       ],
-      "sha256": "aff0adc27f1137476b4cd358ae4830a077d6091b7d92a2b62884556d9c19bc7b",
-      "source_sha256": "f0d1b11d210ad3183ee1274dfd63908e4656b5058fb5090d23b3443617487fec"
+      "sha256": "9c7487a0f90496dba1459938e429d9825e6e7af0a328f7a1bb68a2a09eed9619",
+      "source_sha256": "9c8adb291cde9ffd2836540d8c819f8c18aa1d99b5dd38008c2ffb7227297fec"
     },
     {
       "path": "navigation/scroll/town6-23.png",
       "crop": [
-        470,
+        750,
         2225,
-        545,
+        825,
         2290
       ],
-      "sha256": "520fe1004df2b2332008c564894fc826b01c764d5a04eefe4f3e455bd057cdf3",
-      "source_sha256": "f0d1b11d210ad3183ee1274dfd63908e4656b5058fb5090d23b3443617487fec"
+      "sha256": "1d55d96c8d2e20160626a035f1e99d387d98bbe40d9af2216ac539064bb04e11",
+      "source_sha256": "9c8adb291cde9ffd2836540d8c819f8c18aa1d99b5dd38008c2ffb7227297fec"
     },
     {
       "path": "navigation/scroll/town6-24.png",
@@ -1057,7 +1074,7 @@
         2375
       ],
       "sha256": "dc704316924ec74eef2cb3407612faaf645ad77dc52bff9ad599b63653048ce0",
-      "source_sha256": "f0d1b11d210ad3183ee1274dfd63908e4656b5058fb5090d23b3443617487fec"
+      "source_sha256": "9c8adb291cde9ffd2836540d8c819f8c18aa1d99b5dd38008c2ffb7227297fec"
     },
     {
       "path": "navigation/scroll/town6-25.png",
@@ -1068,7 +1085,7 @@
         2460
       ],
       "sha256": "a5bbd19aef90b06ca1f5506111d450f37c3ebfdfa68454501429b3b444403427",
-      "source_sha256": "f0d1b11d210ad3183ee1274dfd63908e4656b5058fb5090d23b3443617487fec"
+      "source_sha256": "9c8adb291cde9ffd2836540d8c819f8c18aa1d99b5dd38008c2ffb7227297fec"
     },
     {
       "path": "navigation/scroll/normal-mode.png",

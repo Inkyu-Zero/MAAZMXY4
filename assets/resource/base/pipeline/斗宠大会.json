@@ -24,16 +24,17 @@
                     "pipeline": "斗宠大会.json",
                     "settings_node": "Adventure_点设置",
                     "world_node": "Adventure_识别南瞻部洲",
-                    "wu_node": "Adventure_识别无双"
+                    "wu_node": "Adventure_识别无双",
+                    "done_node": "斗宠大会_判界面"
                 }
             }
         },
         "timeout": 20000,
         "next": [
-            "斗宠大会_识别菜单"
+            "斗宠大会_入口"
         ],
         "on_error": [
-            "斗宠大会_识别菜单"
+            "斗宠大会_入口"
         ],
         "$__mpe_code": {
             "position": {
@@ -62,7 +63,7 @@
         "action": {
             "type": "Click"
         },
-        "post_delay": 800,
+        "post_delay": 400,
         "timeout": 1500,
         "next": [
             "斗宠大会_读次数"
@@ -75,6 +76,11 @@
                 "x": 640,
                 "y": 0
             }
+        },
+        "post_wait_freezes": {
+            "time": 1000,
+            "timeout": 6000,
+            "rate_limit": 200
         }
     },
     "斗宠大会_识别菜单": {
@@ -253,5 +259,25 @@
             "斗宠大会_结束"
         ],
         "timeout": 8000
+    },
+    "斗宠大会_判界面": {
+        "recognition": {
+            "type": "OCR",
+            "param": {
+                "expected": [
+                    "今日剩余挑战次数"
+                ],
+                "roi": [
+                    815,
+                    136,
+                    235,
+                    46
+                ]
+            }
+        },
+        "action": {
+            "type": "DoNothing"
+        },
+        "timeout": 2000
     }
 }

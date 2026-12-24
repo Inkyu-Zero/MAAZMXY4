@@ -1,5 +1,6 @@
 """游戏环境流程编排：感知更新、自动战斗、动作调度和调试渲染。"""
 
+import random
 import time
 
 import cv2
@@ -119,6 +120,9 @@ class Voyager:
     def reset(self):
         self._reset_combat_timer()
         self.player = None
+        # 卡住检测：位置连续 STUCK_SECONDS 秒没变就主动挪一步
+        self._stuck_pos = None
+        self._stuck_since = time.monotonic()
         self.action_manager.reset()
         self.fps_calculator.reset()
         self.enemy_list = EnemyList()
@@ -243,6 +247,8 @@ class Voyager:
         if status_code:
             return status_code
 
+        self._break_stuck()  # 20 秒不动就主动挪一步
+
         status_code = self.try_start_level()  # 含有update
         if status_code:
             return status_code
@@ -256,6 +262,31 @@ class Voyager:
         while status_code == 0:
             status_code = self.auto_step()
         return status_code
+
+    def _break_stuck(self):
+        """位置连续 STUCK_SECONDS 秒没变就随便挪一步。
+
+        寻路偶尔给不出下一格（path0=None），或者怪卡在死角打不到，
+        光等下去只会一路耗到 combat_timeout 返回 -3，整局作废。
+        主动发一个方向指令，让船动起来再说。
+        """
+        if self.player is None:
+            return
+        pos = (self.player.x, self.player.y)
+        now = time.monotonic()
+        if pos != self._stuck_pos:
+            self._stuck_pos = pos
+            self._stuck_since = now
+            return
+        if now - self._stuck_since < STUCK_SECONDS:
+            return
+        self._stuck_since = now
+        direction = random.choice((Direction.Up, Direction.Down,
+                                   Direction.Left, Direction.Right))
+        print("[卡住] %.0f 秒没动，主动往 %s 挪一步" % (STUCK_SECONDS, direction), flush=True)
+        self.action_manager.take_action_direction(direction)
+        time.sleep(0.6)
+        self.update()
 
     def debug_step(self):
         """只更新感知、自动战斗建议路径和 Monitor；不执行移动、开火或过关。"""
@@ -449,6 +480,9 @@ class Voyager:
 
         cv2.imshow("Monitor", image)
         cv2.waitKey(1)
+
+
+STUCK_SECONDS = 20
 
 
 def auto_loop(voyager: Voyager, target=3):
