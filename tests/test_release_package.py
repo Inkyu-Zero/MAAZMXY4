@@ -130,6 +130,62 @@ class ReleasePackageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '缺少录制返回确认'):
             validate_client_resources(self.root)
 
+    def test_release_checks_every_entry_and_detects_broken_graph_and_template(self):
+        from task_asset_sync import read_pipeline_files, validate_task_entries
+        with zipfile.ZipFile(self.package) as archive:
+            archive.extractall(self.root)
+        pipeline = self.root/'resource/base/pipeline'
+        files, owners, _ = read_pipeline_files(self.root, '', {})
+        tasks = json.loads((ROOT/'assets/interface.json').read_bytes())['task']
+        for task in tasks:
+            entry = task['entry']
+            with self.subTest(entry=entry), self.assertRaisesRegex(ValueError, '缺少任务入口'):
+                validate_task_entries(tasks, owners.keys() - {entry})
+        for entry in ('航海寻宝_执行日', '切换存档_入口', '斗宠大会_入口'):
+            path = owners[entry]
+            raw, nodes = files[path]
+            try:
+                path.write_text(json.dumps({k: v for k, v in nodes.items() if k != entry}), encoding='utf8')
+                with self.subTest(entry=entry), self.assertRaisesRegex(ValueError, '缺少任务入口'):
+                    validate_client_resources(self.root)
+            finally:
+                path.write_bytes(raw)
+        for nodes, reason in [
+            ({'航海寻宝_执行日': {}}, '重复声明'),
+            ({'Probe': {'next': ['MissingTarget']}}, '缺失的后续节点'),
+            ({'Probe': {'recognition': {'param': {'template': 'missing.png'}}}}, '模板不存在'),
+        ]:
+            (pipeline/'probe.json').write_text(json.dumps(nodes), encoding='utf8')
+            with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, reason):
+                validate_client_resources(self.root)
+
+    def test_adventure_option_ships_with_inference_only_artifacts(self):
+        with zipfile.ZipFile(self.package) as archive:
+            archive.extractall(self.root)
+        patch = build_release.build_interface_patch()
+        self.assertIn('生存大冒险答题策略', patch['option'])
+        self.assertTrue((self.root/'agent/adventure_policy.py').is_file())
+        model = self.root/'agent/data/adventure_baseline.npz'
+        self.assertLess(model.stat().st_size, 256 * 1024)
+        self.assertFalse(list(self.root.rglob('best.zip')))
+        model.write_bytes(b'wrong weights')
+        with self.assertRaisesRegex(ValueError, '强化学习'):
+            validate_client_resources(self.root)
+
+    def test_roi_check_expands_percentages_in_memory_and_detects_missing_outputs(self):
+        import refresh_roi
+        base = ROOT/'assets/resource/base'
+        self.assertEqual(refresh_roi.compile_directory(base/'pipeline_src', base/'pipeline', True), 0)
+        source, output = self.root/'src', self.root/'out'
+        self.write('src/a.json', b'{"x":{"roi":["50%", 2, 3, 4]}}')
+        self.assertEqual(refresh_roi.compile_directory(source, output, True), 1)
+        self.assertFalse(output.exists())
+        self.assertEqual(refresh_roi.compile_directory(source, output, False), 1)
+        self.assertEqual(refresh_roi.compile_directory(source, output, True), 0)
+        self.write('out/a.json', b'{"x":{"roi":[574, 2, 3, 4], "next":["other"]}}')
+        self.assertEqual(refresh_roi.compile_directory(source, output, True), 1)
+        self.assertIn('other', (output/'a.json').read_text())
+
     def client_fixture(self):
         frontend = self.root/'frontend'
         for name in build_release.FRONTEND_REQUIRED: self.write('frontend/'+name,b'fixture binary')

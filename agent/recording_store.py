@@ -8,7 +8,7 @@ import tempfile
 from uuid import uuid4
 
 from script_library import (_binding_lock, _bindings_state, _index_path, _task_id,
-                            library_recording_path, publish_new_file)
+                            library_recording_path, publish_new_file, read_limited)
 from script_studio.model import MAX_FILE_BYTES, RecordingDocument
 
 DEFAULT_INDEX = '.defaults.json'
@@ -16,9 +16,7 @@ DEFAULT_INDEX = '.defaults.json'
 
 def _read(path):
     if not path.exists(): return None
-    with path.open('rb') as stream: raw = stream.read(MAX_FILE_BYTES + 1)
-    if len(raw) > MAX_FILE_BYTES: raise ValueError('脚本库文件过大。')
-    return raw
+    return read_limited(path, MAX_FILE_BYTES, '脚本库文件过大。')
 
 
 def _json(raw):
@@ -146,7 +144,7 @@ def binding_snapshot(directory):
     return bindings, hashlib.sha256(raw or b'').hexdigest()
 
 
-def set_file_bindings(directory, filename, task_modes, expected_revision, expected_bindings):
+def set_file_bindings(directory, filename, task_modes, expected_revision, expected_bindings, *, known_tasks=None):
     directory = Path(directory)
     with _binding_lock(directory):
         _revision_file(directory, filename, expected_revision)
@@ -154,7 +152,9 @@ def set_file_bindings(directory, filename, task_modes, expected_revision, expect
         if hashlib.sha256(raw or b'').hexdigest() != expected_bindings:
             raise ValueError('任务绑定已被其他窗口修改，请刷新后重新选择。')
         for key, value in list(bindings.items()):
-            if value['file'] == filename and key not in task_modes: del bindings[key]
+            # A temporary catalog omission must not erase an unseen custom task.
+            if value['file'] == filename and key not in task_modes and (known_tasks is None or key in known_tasks):
+                del bindings[key]
         for key, mode in task_modes.items():
             _task_id(key)
             if mode not in ('pipeline', 'replace'): raise ValueError('任务绑定方式无效。')

@@ -16,6 +16,8 @@ from queue import Empty, SimpleQueue
 import threading
 import time
 
+from window_geometry import compatible_size
+
 
 CONTROL_KEYS = {0x77, 0x78, 0x79, 0x7B}  # F8, F9, F10, F12
 MAX_ACTIONS = 100_000
@@ -404,7 +406,10 @@ class CaptureSession:
     def _check_target(self, now):
         try:
             current = self._lease.ensure() if self._lease else self._api.inspect(self._hwnd)
-            if any(current[key] != self._identity[key] for key in ("pid", "class_name", "width", "height")):
+            size = current["width"], current["height"]
+            anchor = self._identity["width"], self._identity["height"]
+            if (any(current[key] != self._identity[key] for key in ("pid", "class_name"))
+                    or (size != anchor and not compatible_size(size, anchor, self._base))):
                 raise RuntimeError("目标窗口身份或客户区尺寸已改变，录制已停止。")
             if self._state == "recording" and not self._api.is_foreground(self._hwnd):
                 self._pause(now, "游戏失去焦点，录制已暂停；切回游戏后手动继续。")
@@ -416,7 +421,7 @@ class CaptureSession:
     def _tick(self, now):
         if self._ending:
             return
-        self._check_target(now)
+        current = self._check_target(now)
         if not self._ending and self._state == "countdown" and now >= self._deadline:
             self._begin(self._deadline)
         elif not self._ending and self._state == 'resume_countdown' and now >= self._deadline:
@@ -432,8 +437,9 @@ class CaptureSession:
             if not listener.is_alive() and not self._ending:
                 self._finish(now, "输入监听器意外退出，录制已停止。")
         self._notify()
+        return current
 
-    def _input(self, kind, at, data):
+    def _input(self, kind, at, data, current):
         if kind == "key":
             vk, pressed = data
             if vk in CONTROL_KEYS:
@@ -478,7 +484,7 @@ class CaptureSession:
             x, y = data[:2]
         if self._state != "recording" or self._started is None or at < self._started:
             return
-        current = self._api.inspect(self._hwnd)
+        # Map the same client bounds just checked by _tick to the original base.
         cx, cy = x - current["x"], y - current["y"]
         if not (0 <= cx < current["width"] and 0 <= cy < current["height"]):
             if self._buttons:
@@ -552,10 +558,10 @@ class CaptureSession:
                             self._marker(self._elapsed(at), data)
                         elif kind == "barrier":
                             self._tick(self._clock())
-                        elif kind != "barrier":
-                            self._tick(self._clock())
+                        else:
+                            current = self._tick(self._clock())
                             if not self._ending:
-                                self._input(kind, at, data)
+                                self._input(kind, at, data, current)
                         if len(self._actions) + len(self._markers) + len(self._keys) + len(self._buttons) >= MAX_ACTIONS - 4:
                             self._finish(at, "录制已达到10万条事件上限。")
                         self._notify()

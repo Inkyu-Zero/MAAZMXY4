@@ -3,13 +3,29 @@ import struct
 import zlib
 
 
-def read_stage_state(directory, case):
+# The SWF fixtures are rendered in a neutral viewport. Compose the missing
+# province/mode separately, using fixed positions independent of the tested
+# pipeline. Keep each sprite's scale and all three original button states.
+_STAGE_MAPS = {
+    # stage: (translation, province marker, x, y)
+    26: ((40, 17), "hubs/town2-0.png", 610, 195),
+    38: ((279, -91), "hubs/town3-0.png", 702, 268),
+    43: ((-95, 134), "hubs/town4-0.png", 931, 501),
+    45: ((186, 40), "hubs/town4-0.png", 931, 501),
+    47: (None, "scroll/town5-00.png", 100, 452),
+    65: ((-263, 110), "scroll/town6-23.png", 575, 200),
+}
+
+
+def read_stage_state(directory, case, *, province=True, normal=True):
     """Place independently rendered button states in the authored endpoint view."""
     import numpy as np
 
     pixels = read_png_bgr(directory / case['file'])
-    if 'viewport_translation' in case:
-        dx, dy = case['viewport_translation']
+    translation, marker, mx, my = _STAGE_MAPS.get(case["stage"], (None, None, 0, 0))
+    translation = case.get("viewport_translation", translation)
+    if translation:
+        dx, dy = translation
         background = pixels[0, 0].copy()
         # The fixture's only foreground above the bottom task button is the
         # complete SWF sprite. Keep its independent resampling and all states.
@@ -18,6 +34,16 @@ def read_stage_state(directory, case):
         sprite = pixels[y, x].copy()
         pixels[y, x] = background
         pixels[y+dy, x+dx] = sprite
+    if marker:
+        images = directory.parents[3] / "assets/resource/base/image/navigation"
+        def place(name, left, top):
+            part = read_png_bgr(images / name)
+            h, w = part.shape[:2]
+            pixels[top:top+h, left:left+w] = part
+        if province:
+            place(marker, mx, my)
+        if normal and case["stage"] != 26:
+            place("scroll/normal-mode.png", 1016, 604)
     return pixels
 
 

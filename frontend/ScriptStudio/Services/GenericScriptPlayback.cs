@@ -30,7 +30,11 @@ public sealed class GenericScriptPlayback
                 throw new InvalidOperationException("请先明确选择一个有效的游戏窗口。");
             var plan = (await client.CallAsync("execution_plan", new JsonObject
             { ["name"] = name, ["entry"] = Entry, ["report_unbound"] = true }, token)).AsObject();
-            TaskScriptPlan.StopIfUnbound(plan, message => processor.AddLog(message), token);
+            TaskScriptPlan.StopIfUnbound(plan, message =>
+            {
+                TaskRunReporter.Failure(processor, "unbound_script");
+                processor.AddLog(message);
+            }, token);
             var recording = plan["recording"] ?? throw new InvalidDataException("任务未绑定有效脚本。");
             var revision = recording["sha256"]!.GetValue<string>();
             var file = recording["file"]!.GetValue<string>();
@@ -63,6 +67,7 @@ public sealed class GenericScriptPlayback
         catch (OperationCanceledException) { throw; }
         catch (Exception error)
         {
+            TaskRunReporter.Failure(processor, "playback_failed");
             processor.AddLog($"error: 通用脚本播放已停止。{error.Message} {TaskAttempt.ScreenshotHint}");
             return MaaJobStatus.Failed;
         }

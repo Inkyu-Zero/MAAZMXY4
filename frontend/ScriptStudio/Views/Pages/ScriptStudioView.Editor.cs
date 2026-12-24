@@ -70,7 +70,7 @@ public sealed partial class ScriptStudioView
         ToolTip.SetTip(_scriptDuration, "输入总时长，点击应用时长或保存；停止标记同步移动，现有动作不会被截断。");
         var applyDuration = Button("应用时长", async () =>
         {
-            var duration = Milliseconds(_scriptDuration);
+            var duration = RequestedDuration();
             if (await EnsureInspectorAsync())
             {
                 await _vm.ChangeAsync("set_duration", new JsonObject { ["duration_ms"] = duration });

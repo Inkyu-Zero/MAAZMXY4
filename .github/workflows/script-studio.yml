@@ -10,6 +10,11 @@ on:
       - 'tools/build_mouse_guard.ps1'
       - 'native/background_mouse_guard/**'
       - 'tools/build_navigation.py'
+      - 'tools/refresh_roi.py'
+      - 'tools/export_adventure_policy.py'
+      - 'tools/check_adventure.py'
+      - 'tools/voyage-requirements.txt'
+      - 'tools/windows-requirements.txt'
       - 'tools/build_script_tasks.py'
       - 'tools/build_bounty_tasks.py'
       - 'tools/navigation_library.json'
@@ -51,6 +56,10 @@ jobs:
           python-version: '3.12'
       - name: Install offline test parser and pixel-buffer dependencies
         run: python -m pip install beautifulsoup4==4.15.0 requests==2.34.2 numpy==2.2.6
+      - name: Check percentage-coordinate sources against runtime pipelines
+        run: python -B tools/refresh_roi.py --check
+      - name: Check adventure data, strategy selection and offline PPO inference
+        run: python -B tools/check_adventure.py
       - name: Offline recording, import, editing and playback tests
         run: python -m unittest discover -s tests -p "test_*.py" -v
       - uses: actions/setup-dotnet@v4
@@ -112,8 +121,22 @@ jobs:
           MAAZMXY4_TEST_LOG_DIR: '${{ runner.temp }}/shared-entry-native'
           OMP_NUM_THREADS: '2'
         run: |
+          python -B -m unittest discover -s tests -p "test_upstream_242_merge.py" -k alchemy_restores -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B -m unittest discover -s tests -p "test_mind_method.py" -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B -m unittest discover -s tests -p "test_activity_lifecycle.py" -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B -m unittest discover -s tests -p "test_runtime_efficiency.py" -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B -m unittest discover -s tests -p "test_navigation_variants.py" -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B -m unittest discover -s tests -p "test_jinchan_scene.py" -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -m unittest discover -s tests -p "test_shared_stage_entry.py" -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -m unittest discover -s tests -p "test_plain_map_entry.py" -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -m unittest discover -s tests -p "test_revival_anchor.py" -v
       - name: Script dialogs with the built host theme (headless)
         env:
@@ -126,6 +149,16 @@ jobs:
           MAAZMXY4_TEST_LOG_DIR: '${{ runner.temp }}/mainline-scene-regressions'
           OMP_NUM_THREADS: '2'
         run: python -B -m unittest discover -s tests -p "test_mainline_scene_regressions.py" -v
+      - name: Adventure strategy and task progress over in-memory Agent IPC
+        env:
+          MAA_AGENT_NATIVE_TESTS: '1'
+          MAAFW_BINARY_PATH: '${{ github.workspace }}/dist/script-studio/runtimes/win-x64/native'
+          OMP_NUM_THREADS: '2'
+        run: |
+          python -B -m unittest discover -s tests -p "test_adventure_transport.py" -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B -m unittest discover -s tests -p "test_script_round_transport.py" -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Guard cleanup failure over real Agent IPC
         env:
           MAA_AGENT_NATIVE_TESTS: '1'
@@ -162,6 +195,7 @@ jobs:
           OMP_NUM_THREADS: '2'
         run: |
           python -m unittest discover -s tests -p "test_entry_press_native.py" -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -m unittest discover -s tests -p "test_settings_ui_native.py" -v
       - name: Built task options and AFK dependencies without a real window
         shell: pwsh

@@ -250,6 +250,13 @@ class Navigator:
         if ready == 'Result_FailedClear':
             return 'challenge_failed'
         if ready is None:
+            # Only a still-recognized map with a missing bag entry is terminal.
+            # A lost frame or a different screen retains ordinary recovery.
+            if (self.routine.get('destination') == 'profile' and 'profile' in action.get('verify', [])
+                    and any(self.recognize(self.routine['screens'][origin]['detector']).hit
+                            for origin in action['from'])):
+                raise NavigationError('当前地图未识别到背包入口，尚未切换心法，本轮未计次。',
+                                      reason='bag_entry_missing')
             raise NavigationError('预期操作条件未就绪：' + action['label'], reason='transition_failed')
         self.steps += 1
         self.attempts[name] = self.attempts.get(name, 0) + 1

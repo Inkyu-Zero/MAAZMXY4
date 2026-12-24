@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import re
 
-from script_library import read_binding_records, resolve_recording_reference
+from script_library import read_binding_records, resolve_recording_reference, read_limited
 from script_studio.model import RecordingDocument, MAX_FILE_BYTES
 
 
@@ -56,10 +56,11 @@ def read_document(path):
     return value
 
 
-def merge(base, overlay):
-    result = deepcopy(base)
+def _overlay_graph(base, overlay):
+    """Path copy only. Catalog traversal is read-only, mutable outputs are detached."""
+    result = base.copy()
     for key, value in overlay.items():
-        result[key] = merge(result[key], value) if isinstance(result.get(key), dict) and isinstance(value, dict) else deepcopy(value)
+        result[key] = _overlay_graph(result[key], value) if isinstance(result.get(key), dict) and isinstance(value, dict) else value
     return result
 
 
@@ -125,17 +126,20 @@ def node_links(nodes, node):
                 yield target
 
 
-def _playback_nodes(nodes, entry):
-    pending, visited, matches = [entry], set(), []
+def _reachable(nodes, entry):
+    pending, visited = [entry], set()
     while pending:
         name = pending.pop()
         if name in visited or name not in nodes: continue
         visited.add(name)
-        node = nodes[name]
-        if _action_parameters(node).get('custom_action') == 'battle_play':
-            matches.append(name)
-        pending.extend(node_links(nodes, node))
-    return sorted(matches)
+        pending.extend(node_links(nodes, nodes[name]))
+    return visited
+
+
+def _playback_nodes(nodes, entry, reachable=None):
+    if reachable is None:
+        reachable = _reachable(nodes, entry)
+    return sorted(name for name in reachable if _action_parameters(nodes[name]).get('custom_action') == 'battle_play')
 
 
 def _action_parameters(node):
@@ -153,7 +157,7 @@ def custom_parameters(node):
     return value if isinstance(value, dict) else {}
 
 
-def task_catalog(root, bindings=None, *, overrides=None):
+def task_catalog(root, bindings=None, *, overrides=None, selected=None):
     root = Path(root).resolve()
     interface, nodes = _configuration(root)
     definitions = list(interface.get('task', []))
@@ -165,14 +169,15 @@ def task_catalog(root, bindings=None, *, overrides=None):
         if not isinstance(definition, dict): continue
         name, entry = definition.get('name'), definition.get('entry')
         if not isinstance(name, str) or not isinstance(entry, str): continue
+        if selected is not None and (name, entry) != selected: continue
         if (name, entry) in seen and overrides is not None: continue
         # Discovery only reads the graph. Share the freshly loaded definitions
         # until an actual overlay is present; returned mutable data is copied
         # below. Large add-only catalogs must not clone the whole graph twice
         # for every task, and this keeps no cache across configuration reads.
         local_override = definition.get('pipeline_override', {}) or {}
-        graph = merge(nodes, local_override) if local_override else nodes
-        if overrides: graph = merge(graph, overrides)
+        graph = _overlay_graph(nodes, local_override) if local_override else nodes
+        if overrides: graph = _overlay_graph(graph, overrides)
         parameters = custom_parameters(graph.get(entry, {}))
         profile = None
         if isinstance(parameters, dict) and isinstance(parameters.get('execution'), dict):
@@ -183,19 +188,14 @@ def task_catalog(root, bindings=None, *, overrides=None):
                            resume_parameters=deepcopy(resume_parameters))
         ident = parameters.get('execution', {}).get('binding_id') if profile else None
         ident = ident or task_key(name, entry)
-        playback = _playback_nodes(graph, entry)
+        reachable = _reachable(graph, entry)
+        playback = _playback_nodes(graph, entry, reachable)
         input_only = entry == 'GenericScriptPlayback'
         modes = ['pipeline'] if input_only else ['pipeline', 'replace'] if playback else ['replace']
         binding = bindings.get(ident)
         management_profile = None
         # Discover one confirmed round from the existing graph. The host may
         # stop at this boundary for maintenance without resetting native quotas.
-        pending, reachable = [entry], set()
-        while pending:
-            current = pending.pop()
-            if current in reachable or current not in graph: continue
-            reachable.add(current)
-            pending.extend(node_links(graph, graph[current]))
         # 轮次边界由 begin/success 声明，不依赖可选的 navigation 策略。
         # 使用传统导航的任务也能声明游戏管理入口。
         begins = [n for n in reachable if custom_parameters(graph[n]).get('phase') == 'begin'
@@ -224,13 +224,20 @@ def task_catalog(root, bindings=None, *, overrides=None):
                 success_node=begin, resume_entry='GameManagement_Resume',
                 repeat_limit=graph[counter].get('max_hit', 1) if counter else 1,
                 native_repeat=counter is not None)
+        checkpoint_node = '生存大冒险_初始化' if entry == '生存大冒险_入口' else entry
+        adventure_checkpoint = _action_parameters(graph.get(checkpoint_node, {})).get('custom_action') == 'adventure_init'
         item = dict(id=ident, name=name, label=definition.get('label') or name,
                           entry=entry, playback_nodes=playback, modes=modes,
                           playback_parameters={node: deepcopy(custom_parameters(graph[node])) for node in playback},
                           playback_routes={node: deepcopy(custom_parameters(graph[node]).get('script_binding', {})) for node in playback},
                           binding=deepcopy(binding), profile=profile, management_profile=management_profile,
                           input_only=input_only,
-                          management_completion_only=_action_parameters(graph.get(entry,{})).get('custom_action')=='adventure_init')
+                          management_completion_only=adventure_checkpoint,
+                          management_checkpoint_node=checkpoint_node if adventure_checkpoint else None)
+        if selected is None:
+            groups = definition.get('group', [])
+            if isinstance(groups, str): groups = [groups]
+            item['groups'] = [group for group in groups if isinstance(group, str) and group] if isinstance(groups, list) else []
         if (name, entry) in seen:
             # Library capabilities cover saved variants. Execution below always
             # uses the overrides supplied by the running instance, never another one.
@@ -245,8 +252,7 @@ def task_catalog(root, bindings=None, *, overrides=None):
 
 def inspect_saved_recording(root, reference):
     path = resolve_recording_reference(Path(root) / 'recordings', reference)
-    with path.open('rb') as stream: raw = stream.read(MAX_FILE_BYTES + 1)
-    if len(raw) > MAX_FILE_BYTES: raise ValueError('脚本不能超过16MiB。')
+    raw = read_limited(path, MAX_FILE_BYTES, '脚本不能超过16MiB。')
     data = json.loads(raw.decode('utf-8-sig'))
     document = RecordingDocument.from_dict(data)
     document.to_dict(strict=True)
@@ -256,15 +262,20 @@ def inspect_saved_recording(root, reference):
     return dict(file=path.name, path=str(path), sha256=hashlib.sha256(raw).hexdigest(), base=list(document.base))
 
 
+def requires_recording(task):
+    """Shared catalog hint and execution rule. Supporting a binding doesn't make it mandatory."""
+    return bool(task.get("profile") or task.get("input_only") or any(
+        str(parameters.get("file", "")).startswith("@task:")
+        for parameters in task.get("playback_parameters", {}).values()))
+
+
 def execution_plan(root, name, entry, overrides=None, *, report_unbound=False):
     if overrides is not None and not isinstance(overrides, dict): raise ValueError('任务覆盖参数必须是对象。')
     if type(report_unbound) is not bool: raise ValueError('未绑定处理标志必须是布尔值。')
-    task = next((item for item in task_catalog(root, overrides=overrides or {}) if item['name'] == name and item['entry'] == entry), None)
+    task = next(iter(task_catalog(root, overrides=overrides or {}, selected=(name, entry))), None)
     if task is None: return dict(handled=False)
     binding = task['binding']
-    requires_binding = any(str(parameters.get('file', '')).startswith('@task:')
-                           for parameters in task['playback_parameters'].values())
-    if not binding and (requires_binding or task['profile'] or task['input_only']):
+    if not binding and requires_recording(task):
         if report_unbound:
             return dict(task, handled=True, stop_reason='unbound_script',
                         message='任务“' + str(task['label']) + '”尚未绑定脚本，本次任务已结束。请在“录制与脚本”中绑定后再开始。')

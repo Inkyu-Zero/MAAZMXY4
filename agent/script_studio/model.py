@@ -333,15 +333,21 @@ class RecordingDocument:
         _json_size(raw)
         return raw
 
-    def snapshot(self):
+    @property
+    def event_count(self):
+        return len(self._events)
+
+    def snapshot(self, *, include_events=True):
         operations, diagnostics = self._analysis()
-        events = [dict(deepcopy(event["payload"]), id=event["id"], at_ms=event["at_ms"])
-                  for event in self._events]
-        for event in events:
-            event.pop("t", None)
-        return dict(name=self.name, base=self.base, duration_ms=self.duration_ms,
-                    events=events, operations=operations, markers=deepcopy(self._markers),
-                    diagnostics=diagnostics)
+        result = dict(name=self.name, base=self.base, duration_ms=self.duration_ms,
+                      operations=operations, markers=deepcopy(self._markers), diagnostics=diagnostics)
+        if include_events:
+            events = [dict(deepcopy(event["payload"]), id=event["id"], at_ms=event["at_ms"])
+                      for event in self._events]
+            for event in events:
+                event.pop("t", None)
+            result["events"] = events
+        return result
 
     def _operation(self, ident):
         for operation in self._analysis()[0]:

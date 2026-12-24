@@ -37,6 +37,19 @@ public sealed class ScriptTimeline : Control
     private static readonly Cursor ArrowCursor = new(StandardCursorType.Arrow);
     private IReadOnlyList<StudioOperation> _operations = Array.Empty<StudioOperation>();
     private readonly List<string> _lanes = new();
+    private readonly Dictionary<string, int> _laneNumbers = new(StringComparer.Ordinal);
+    private readonly TimelineIndex _index = new();
+    private double _earliest;
+    private static readonly Typeface TimelineFont = new("Microsoft YaHei UI, Segoe UI");
+    private sealed record Palette(IBrush Background, IBrush Text, IPen Line, IPen Selected);
+    private static readonly Palette Light = new(Brush.Parse("#F4F7FC"), Brush.Parse("#40516B"),
+        new Pen(Brush.Parse("#DDE5F0")), new Pen(Brushes.MidnightBlue, 2));
+    private static readonly Palette Dark = new(Brush.Parse("#172033"), Brush.Parse("#CDD8ED"),
+        new Pen(Brush.Parse("#29374D")), new Pen(Brushes.White, 2));
+    private static readonly IBrush MarkerFill = Brush.Parse("#D89A25"), MouseFill = Brush.Parse("#17A398"),
+        KeyFill = Brush.Parse("#627AF2"), SelectionFill = Brush.Parse("#30627AF2");
+    private static readonly Pen SelectionBorder = new(KeyFill), Grip = new(Brushes.White, 2),
+        EndPen = new(Brushes.DarkOrange, 2), CursorPen = new(Brush.Parse("#E56766"), 2);
     public string? SelectedId { get => _selectedIds.FirstOrDefault(); set => SetSelection(value == null ? [] : [value]); }
     public IReadOnlyCollection<string> SelectedIds => _selectedIds;
     public bool Editable { get; set; } = true;
@@ -49,8 +62,8 @@ public sealed class ScriptTimeline : Control
     public void SetSelection(IEnumerable<string> ids, bool notify = false)
     {
         var requested = ids.ToArray();
-        var existing = _operations.Select(operation => operation.Id).ToHashSet(StringComparer.Ordinal);
-        _selectedIds.Clear(); _selectedIds.UnionWith(requested.Where(existing.Contains));
+        _selectedIds.Clear();
+        foreach (var id in requested) if (_index.Contains(id)) _selectedIds.Add(id);
         InvalidateVisual();
         if (notify) SelectionChanged?.Invoke(_selectedIds.ToArray());
     }
@@ -60,14 +73,18 @@ public sealed class ScriptTimeline : Control
         // Undo and document responses replace the gesture's timing snapshot.
         // Cancel its preview and discard hit geometry before accepting new input.
         _drag = null; _marquee = false; _groupDelta = 0;
-        _hits.Clear(); Cursor = ArrowCursor;
+        _hits.Clear(); _labels.Clear(); Cursor = ArrowCursor;
         _operations = operations; DurationMs = duration; _hoveredId = null;
-        _selectedIds.IntersectWith(operations.Select(operation => operation.Id));
+        _index.Build(operations);
+        _selectedIds.RemoveWhere(id => !_index.Contains(id));
         CursorMs = Math.Clamp(CursorMs, 0, Math.Max(0, DurationMs));
         // Retiming an operation must not move whole tracks under the pointer.
-        var present = operations.Select(operation => operation.Lane).Distinct().ToList();
+        var present = operations.Select(operation => operation.Lane).ToHashSet(StringComparer.Ordinal);
         _lanes.RemoveAll(lane => !present.Contains(lane));
-        foreach (var lane in present) if (!_lanes.Contains(lane)) _lanes.Add(lane);
+        _laneNumbers.Clear();
+        for (int i = 0; i < _lanes.Count; i++) _laneNumbers.Add(_lanes[i], i);
+        foreach (var operation in operations)
+            if (_laneNumbers.TryAdd(operation.Lane, _lanes.Count)) _lanes.Add(operation.Lane);
         ToolTip.SetTip(this, null);
         if (_fitted) FitScale();
         Resize();
@@ -81,7 +98,12 @@ public sealed class ScriptTimeline : Control
         if (_fitted) FitScale();
         Resize();
     }
-    public void SetCursor(double time) { CursorMs = Math.Clamp(time, 0, Math.Max(0, DurationMs)); InvalidateVisual(); }
+    public void SetCursor(double time)
+    {
+        time = Math.Clamp(time, 0, Math.Max(0, DurationMs));
+        if (CursorMs == time) return;
+        CursorMs = time; InvalidateVisual();
+    }
     public void Fit(double width)
     {
         if (width < 150) return;
@@ -98,10 +120,7 @@ public sealed class ScriptTimeline : Control
     public override void Render(DrawingContext context)
     {
         base.Render(context);
-        var dark = ActualThemeVariant == ThemeVariant.Dark;
-        var background = new SolidColorBrush(dark ? Color.Parse("#172033") : Color.Parse("#F4F7FC"));
-        var text = new SolidColorBrush(dark ? Color.Parse("#CDD8ED") : Color.Parse("#40516B"));
-        var line = new Pen(new SolidColorBrush(dark ? Color.Parse("#29374D") : Color.Parse("#DDE5F0")));
+        var (background, text, line, selectedPen) = ActualThemeVariant == ThemeVariant.Dark ? Dark : Light;
         var scroll = this.GetVisualAncestors().OfType<ScrollViewer>().FirstOrDefault();
         var left = scroll?.Offset.X ?? 0;
         var visibleWidth = Math.Max(1, scroll?.Viewport.Width ?? Bounds.Width);
@@ -121,16 +140,19 @@ public sealed class ScriptTimeline : Control
             context.DrawLine(line, new Point(left, y), new Point(left + visibleWidth, y));
         }
         _hits.Clear();
-        foreach (var operation in _operations)
+        var offset = _drag != null && _edge == 0 ? _groupDelta : 0;
+        foreach (int ordinal in _index.Query((left - 12) * 1000 / _scale,
+                     (left + visibleWidth - Header) * 1000 / _scale, offset, _edge == 0 ? null : _drag?.Id))
         {
+            var operation = _operations[ordinal];
             var start = _drag != null && _edge == 0 && _selectedIds.Contains(operation.Id)
                 ? operation.Start + _groupDelta : operation == _drag ? _previewStart : operation.Start;
             var duration = operation == _drag ? _previewDuration : operation.Duration;
-            var rect = new Rect(Header + start / 1000 * _scale, Ruler + lanes.IndexOf(operation.Lane) * _rowHeight + 6,
+            var rect = new Rect(Header + start / 1000 * _scale, Ruler + _laneNumbers[operation.Lane] * _rowHeight + 6,
                 Math.Max(12, duration / 1000 * _scale), _rowHeight - 12);
-            if (rect.X > left + visibleWidth || rect.Right < Math.Max(Header, left)) continue;
-            var color = operation.Kind == "marker" ? "#D89A25" : operation.Lane == "鼠标" ? "#17A398" : "#627AF2";
-            context.DrawRectangle(new SolidColorBrush(Color.Parse(color)), _selectedIds.Contains(operation.Id) ? new Pen(dark ? Brushes.White : Brushes.MidnightBlue, 2) : null, rect, 5, 5);
+            if (rect.X > left + visibleWidth || rect.Right < Header + left) continue;
+            var fill = operation.Kind == "marker" ? MarkerFill : operation.Lane == "鼠标" ? MouseFill : KeyFill;
+            context.DrawRectangle(fill, _selectedIds.Contains(operation.Id) ? selectedPen : null, rect, 5, 5);
             if (rect.Width > 18)
             {
                 using var clip = context.PushClip(rect.Deflate(2));
@@ -138,7 +160,7 @@ public sealed class ScriptTimeline : Control
             }
             if (_selectedIds.Count == 1 && _selectedIds.Contains(operation.Id) && operation.Duration > 0)
             {
-                var grip = new Pen(Brushes.White, 2);
+                var grip = Grip;
                 var middle = rect.Y + rect.Height / 2;
                 context.DrawLine(grip, new Point(rect.X + 4, middle - 5), new Point(rect.X + 4, middle + 5));
                 context.DrawLine(grip, new Point(rect.Right - 4, middle - 5), new Point(rect.Right - 4, middle + 5));
@@ -146,22 +168,31 @@ public sealed class ScriptTimeline : Control
             _hits.Add((rect, operation));
         }
         if (_marquee)
-            context.DrawRectangle(new SolidColorBrush(Color.Parse("#30627AF2")), new Pen(new SolidColorBrush(Color.Parse("#627AF2"))), _selectionBox);
+            context.DrawRectangle(SelectionFill, SelectionBorder, _selectionBox);
         var end = Header + DurationMs / 1000 * _scale;
         var endLabelX = Math.Max(Header + 3, end - 105);
         context.FillRectangle(background, new Rect(endLabelX, 0, 120, Ruler));
-        context.DrawLine(new Pen(Brushes.DarkOrange, 2), new Point(end, 0), new Point(end, Height));
+        context.DrawLine(EndPen, new Point(end, 0), new Point(end, Height));
         Text(context, $"结束 {DurationMs / 1000:0.000}s", endLabelX, 8, Brushes.DarkOrange, 11);
         var cursor = Header + CursorMs / 1000 * _scale;
-        context.DrawLine(new Pen(new SolidColorBrush(Color.Parse("#E56766")), 2), new Point(cursor, 0), new Point(cursor, Height));
+        context.DrawLine(CursorPen, new Point(cursor, 0), new Point(cursor, Height));
         context.FillRectangle(background, new Rect(left, 0, Header, Height));
         context.DrawLine(line, new Point(left + Header, 0), new Point(left + Header, Height));
         Text(context, "操作轨道", left + 12, 9, text, 12);
         for (var i = 0; i < lanes.Count; i++) Text(context, lanes[i], left + 12, Ruler + i * _rowHeight + (_rowHeight - 16) / 2, text, 12);
     }
-    private static void Text(DrawingContext context, string value, double x, double y, IBrush brush, double size)
+    // Cache common ruler/track labels but never keep a document-sized list of marker text.
+    private readonly Dictionary<(string, IBrush, double), FormattedText> _labels = new();
+
+    private void Text(DrawingContext context, string value, double x, double y, IBrush brush, double size)
     {
-        var formatted = new FormattedText(value, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface("Microsoft YaHei UI, Segoe UI"), size, brush);
+        var key = (value, brush, size);
+        if (!_labels.TryGetValue(key, out var formatted))
+        {
+            if (_labels.Count >= 256) _labels.Clear();
+            formatted = new FormattedText(value, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, TimelineFont, size, brush);
+            if (value.Length <= 96) _labels.Add(key, formatted);
+        }
         context.DrawText(formatted, new Point(x, y));
     }
     protected override void OnPointerPressed(PointerPressedEventArgs e)
@@ -187,6 +218,8 @@ public sealed class ScriptTimeline : Control
             if (Editable)
             {
                 _drag = hit.Operation; _origin = position;
+                _earliest = _selectedIds.Count == 1 ? _drag.Start : _operations
+                    .Where(operation => _selectedIds.Contains(operation.Id)).Min(operation => operation.Start);
                 _groupDelta = 0;
                 _previewStart = _drag.Start; _previewDuration = _drag.Duration;
                 _edge = _selectedIds.Count > 1 ? 0 : EdgeAt(hit.Bounds, _drag.Duration, position.X);
@@ -214,10 +247,12 @@ public sealed class ScriptTimeline : Control
             _selectionBox = new Rect(_origin, e.GetPosition(this)).Normalize();
             _selectedIds.Clear();
             if (_extendSelection) _selectedIds.UnionWith(_selectionBeforeGesture);
-            foreach (var operation in _operations)
+            foreach (int ordinal in _index.Query((_selectionBox.Left - Header - 12) * 1000 / _scale,
+                         (_selectionBox.Right - Header) * 1000 / _scale))
             {
+                var operation = _operations[ordinal];
                 var bounds = new Rect(Header + operation.Start / 1000 * _scale,
-                    Ruler + _lanes.IndexOf(operation.Lane) * _rowHeight + 6,
+                    Ruler + _laneNumbers[operation.Lane] * _rowHeight + 6,
                     Math.Max(12, operation.Duration / 1000 * _scale), _rowHeight - 12);
                 if (_selectionBox.Intersects(bounds)) _selectedIds.Add(operation.Id);
             }
@@ -236,7 +271,7 @@ public sealed class ScriptTimeline : Control
         }
         else
         {
-            _groupDelta = Math.Max(delta, -_operations.Where(operation => _selectedIds.Contains(operation.Id)).Min(operation => operation.Start));
+            _groupDelta = Math.Max(delta, -_earliest);
             _previewStart = _drag.Start + _groupDelta; _previewDuration = _drag.Duration;
         }
         InvalidateVisual();

@@ -42,6 +42,11 @@ def _near_size(size, target):
     return all(abs(a-b) <= SIZE_TOLERANCE for a,b in zip(size,target))
 
 
+def compatible_size(size, anchor, base):
+    """Bound both physical drift from a fixed anchor and normalized layout error."""
+    return min(size) > 0 and _near_size(size, anchor) and matches_layout(size, base)
+
+
 class Win32Geometry:
     def __init__(self):
         from script_studio.capture import _Win32WindowAPI
@@ -154,6 +159,7 @@ class WindowLease:
         self.paused_seconds = 0.0
         self.identity = self.api.inspect(hwnd)
         self.client_size = _size(self.identity)
+        self._mapped_size = self.client_size
         self.changed = False
         self._adapt = adapt
         self._lock_size = lock_size
@@ -195,7 +201,9 @@ class WindowLease:
             self.api.set_style(self.hwnd,self.api.style(self.hwnd) & ~SIZING_STYLE)
             self.changed = True
         current = self._same_target()
-        if not _near_size(_size(current),target):
+        # At small scales even a few physical pixels can exceed the layout
+        # budget. Use the same criterion before resizing and after AIR settles.
+        if not compatible_size(_size(current), target, self.base):
             self.api.resize(self.hwnd,target)
             self.changed = True
         if self.changed:
@@ -205,8 +213,7 @@ class WindowLease:
             while True:
                 current = self._same_target()
                 now = time.monotonic()
-                if (_near_size(_size(current),target)
-                        and matches_layout(_size(current),self.base)):
+                if compatible_size(_size(current), target, self.base):
                     stable_since = now if stable_since is None else stable_since
                     if now-stable_since >= .25:
                         break
@@ -226,16 +233,18 @@ class WindowLease:
             current = self._same_target()
             if not self._adapt:
                 return current  # Recording owns the session, never the size.
-            if (not _near_size(_size(current),self.client_size)
-                    or not matches_layout(_size(current),self.base)
+            size = _size(current)
+            if (not compatible_size(size, self.client_size, self.base)
                     or self._lock_size and self.api.style(self.hwnd) & SIZING_STYLE):
                 raise RuntimeError('播放期间窗口尺寸或尺寸锁已改变，已停止输入；请重新开始播放以适配窗口。')
+            # Keep the preparation anchor fixed, even across many small changes.
+            self._mapped_size = size
             return current
 
     def map_point(self,x,y):
         """Map normalized script coordinates for screenshot-free playback."""
         return tuple(max(0,min(size-1,round(value*size/base)))
-                     for value,size,base in zip((x,y),self.client_size,self.base))
+                     for value,size,base in zip((x,y),self._mapped_size,self.base))
 
     def clock(self):
         return time.monotonic() - self.paused_seconds

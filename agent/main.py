@@ -75,7 +75,7 @@ def main():
         
     socket_id = sys.argv[-1]
 
-    # 兜底：控制器每次发事件都把截图缩放设成短边 720（幂等）。
+    # 每次控制器连接设一次短边 720，已连接的控制器在首个动作兜底。
     # 各任务入口还会主动调一次 ensure_view_scale，sink 只是保险。
     # 不装 controller sink：MFA 停止任务时会先发 tasker_stopping，sink
     # 在那个时点还会对 controller 调 set_screenshot_target_short_side，

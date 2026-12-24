@@ -1,0 +1,7 @@
+{
+  "source": "2026-11-24 19:07:48 Mainline_063 error frame. Only the cloud texture is retained; no player or interface elements.",
+  "source_sha256": "168074de65c4834b08ebed39a43589c9deeb4fbbd135fe01a455bb2d76c38295",
+  "frame_size": [1148, 720],
+  "roi": [816, 138, 92, 79],
+  "sha256": "b92165b0277337294605abd886cc2ffd27c6f873d323f485537e2a4c07505704"
+}

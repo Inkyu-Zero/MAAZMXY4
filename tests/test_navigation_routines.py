@@ -4,18 +4,31 @@ import json
 from pathlib import Path
 import sys
 import unittest
+import shutil
+import tempfile
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT/'tools'),str(ROOT/'agent')]
 from build_navigation import compile_library
 from navigation.catalog import task_routine
+from refresh_roi import write_generated_pipeline
+from build_release import collect
 
 
 class RoutineResourceTests(unittest.TestCase):
     def test_compiler_is_reproducible_and_has_one_action_per_native_node(self):
         bank=json.loads((ROOT/'tools/navigation_library.json').read_text(encoding='utf8'))
         compiled=compile_library(bank)
-        self.assertEqual(compiled,json.loads((ROOT/'assets/resource/base/pipeline/navigation.json').read_text(encoding='utf8')))
+        base = ROOT/'assets/resource/base'
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp)/'pipeline/navigation.json'
+            source = Path(tmp)/'pipeline_src/navigation.json'
+            output.parent.mkdir()
+            source.parent.mkdir()
+            shutil.copyfile(base/'pipeline_src/navigation.json', source)
+            write_generated_pipeline(output, compiled)
+            self.assertEqual(json.loads(output.read_bytes()), json.loads((base/'pipeline/navigation.json').read_bytes()))
+            self.assertEqual(json.loads(source.read_bytes()), json.loads((base/'pipeline_src/navigation.json').read_bytes()))
         self.assertLess(len(compiled),350)
         self.assertFalse(any(n.startswith('Nav_Edge_') for n in compiled))
         for name in bank['actions']:
@@ -50,10 +63,15 @@ class RoutineResourceTests(unittest.TestCase):
         b=task_routine(context,{})
         self.assertNotEqual(b['screens']['map']['label'],'changed')
     def test_planner_is_absent_from_runtime_and_package_inputs(self):
-        self.assertFalse((ROOT/'agent/navigation/graph.py').exists())
-        self.assertFalse((ROOT/'agent/data/navigation/graph.json').exists())
-        for p in (ROOT/'agent/navigation').glob('*.py'):
-            text=p.read_text(encoding='utf8')
+        files = {name: Path(path) for path, name in collect(str(ROOT))}
+        self.assertNotIn('agent/navigation/graph.py', files)
+        self.assertNotIn('agent/data/navigation/graph.json', files)
+        for name, path in files.items():
+            if not name.startswith('agent/navigation/') or not name.endswith('.py'):
+                continue
+            text = path.read_text(encoding='utf8')
+            self.assertNotIn('import graph', text)
+            self.assertNotIn('from .graph import', text)
             self.assertNotIn('shortest_path',text)
             self.assertNotIn('import heapq',text)
 

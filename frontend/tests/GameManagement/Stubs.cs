@@ -25,7 +25,8 @@ namespace MFAAvalonia.Services
             if (_processor.IsTaskRunActive) throw new InvalidOperationException("请先停止当前任务。");
             options.Validate(); Options=options; SaveCalls++;
         }
-        public Task StartAsync() { StartCalls++; return Task.CompletedTask; }
+        public TaskCompletionSource? PendingStart;
+        public Task StartAsync() { StartCalls++; return PendingStart?.Task ?? Task.CompletedTask; }
         public Task RequestRestartAsync() { RestartCalls++; return Task.CompletedTask; }
         public Task CloseAsync() { CloseCalls++; return Task.CompletedTask; }
     }

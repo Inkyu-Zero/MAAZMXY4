@@ -82,6 +82,32 @@ class WindowGeometryTests(unittest.TestCase):
                     self.assertEqual(tuple(lease.ensure()[k] for k in ('width','height')),size)
                 self.assertFalse(any(c[0]=='size' for c in api.changes))
 
+    def test_near_physical_size_still_requires_aspect_correction_before_navigation(self):
+        # A six-pixel height correction can exceed the eight-pixel layout budget.
+        for size, target in (((1139, 720), (1139, 714)), ((1148, 726), (1148, 720)),
+                             ((940, 598), (940, 590)), ((1148, 725), None)):
+            with self.subTest(size=size):
+                api = Geometry()
+                api.info.update(width=size[0], height=size[1])
+                with WindowLease(42, api=api, lock_size=False) as lease:
+                    self.assertEqual(lease.client_size, target or size)
+                    self.assertEqual(lease.changed, target is not None)
+                self.assertEqual(api.changes, [('size', target)] if target else [])
+
+    def test_mapping_follows_accepted_size_but_never_accumulates_rounding(self):
+        api = Geometry()
+        api.info.update(width=1148, height=720)
+        with WindowLease(42, api=api) as lease:
+            for width in (1140, 1156):
+                api.info['width'] = width
+                lease.ensure()
+                self.assertEqual(lease.map_point(1147, 719), (width - 1, 719))
+                self.assertEqual(lease.client_size, STANDARD_BASE)
+            api.info['width'] = 1157
+            with self.assertRaisesRegex(RuntimeError, '播放期间.*尺寸'):
+                lease.ensure()
+            self.assertEqual(lease.map_point(1147, 719), (1155, 719))
+
     def test_eight_pixel_rounding_is_accepted_but_nine_is_not(self):
         class Rounded(Geometry):
             def resize(self,hwnd,base):

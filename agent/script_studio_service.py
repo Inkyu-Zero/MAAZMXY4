@@ -7,6 +7,7 @@ the battle_player version-1 format. Importing this module never installs hooks.
 from __future__ import annotations
 
 import argparse
+from collections import Counter, OrderedDict
 import contextlib
 import hashlib
 import json
@@ -20,8 +21,8 @@ from weakref import WeakKeyDictionary
 
 from script_studio.model import RecordingDocument
 from script_library import (bind_task_recording, unbind_task_recording, library_recording_path,
-                            read_task_bindings, resolve_task_recording, publish_new_file)
-from task_catalog import task_catalog, execution_plan
+                            read_task_bindings, _binding_lock, publish_new_file, read_limited)
+from task_catalog import task_catalog, execution_plan, requires_recording
 from recording_store import (ensure_default_recordings, default_recordings,
                              duplicate_recording, rename_recording, delete_recording, binding_snapshot, set_file_bindings)
 import recording_folders
@@ -29,17 +30,27 @@ import recording_folders
 MAX_BYTES = 16 * 1024 * 1024
 HISTORY_MAX_BYTES = 64 * 1024 * 1024
 HISTORY_MAX_STATES = 100
+METADATA_ENTRIES = 256
+METADATA_TEXT_LIMIT = 4096
+PICKER_FIELDS = ("id", "name", "label", "entry", "groups", "modes", "binding", "binding_error")
+
+
+def _read_bytes(path):
+    return read_limited(path, MAX_BYTES, "录制文件不能超过 16 MiB。")
+
+
+def _decode(raw):
+    def reject_nonfinite(_):
+        raise ValueError("不能使用非有限数值。")
+    return json.loads(raw.decode("utf-8-sig"), parse_constant=reject_nonfinite)
 
 
 def read_json(path):
-    with Path(path).open("rb") as stream:
-        raw = stream.read(MAX_BYTES + 1)
-    if len(raw) > MAX_BYTES:
-        raise ValueError("录制文件不能超过 16 MiB。")
-    return json.loads(raw.decode("utf-8-sig"), parse_constant=lambda value: (_ for _ in ()).throw(ValueError("不能使用非有限数值。"))), hashlib.sha256(raw).hexdigest()
+    raw = _read_bytes(path)
+    return _decode(raw), hashlib.sha256(raw).hexdigest()
 
 
-def atomic_json(path, data, *, overwrite=True):
+def atomic_json(path, data, *, overwrite=True, expected_revision=None):
     raw = (json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode("utf-8")
     if len(raw) > MAX_BYTES:
         raise ValueError("录制文件不能超过 16 MiB。")
@@ -54,6 +65,11 @@ def atomic_json(path, data, *, overwrite=True):
             stream.flush()
             os.fsync(stream.fileno())
         if overwrite:
+            if expected_revision is not None:
+                # Check after flushing the temporary file, under the library writer lock.
+                current = library_recording_path(path.parent, path.name)
+                if not current.is_file() or hashlib.sha256(_read_bytes(current)).hexdigest() != expected_revision:
+                    raise ValueError("文件已被其他程序修改或删除，未覆盖。请导出当前草稿后重新加载。")
             os.replace(temporary, path)
         else:
             publish_new_file(temporary, path)
@@ -68,6 +84,7 @@ class StudioService:
         self.root = Path(root).resolve()
         self.directory = self.root / "recordings"
         self.initialization_error = None
+        self._metadata = OrderedDict()
         self.initialize_library()
         self.document = None
         self.file = None
@@ -99,13 +116,13 @@ class StudioService:
     def path(self, name):
         return library_recording_path(self.directory, name)
 
-    def open_document(self, document, *, file=None, revision=None, edited=False):
+    def open_document(self, document, *, file=None, revision=None, edited=False, compact=False):
         """Commit a fully validated document switch, with isolated history."""
         self.document, self.file, self.revision = document, file, revision
         self._clear_history()
         self.dirty = edited
         self.capture_draft = False
-        return self.snapshot()
+        return self.snapshot(compact=compact)
 
     def require_document(self):
         if self.document is None:
@@ -124,8 +141,8 @@ class StudioService:
         if self.dirty:
             raise ValueError("当前脚本有未保存的修改，请先保存或放弃修改。")
 
-    def snapshot(self):
-        result = self.require_document().snapshot()
+    def snapshot(self, *, compact=False):
+        result = self.require_document().snapshot(include_events=not compact)
         result.update(file=self.file, revision=self.revision, dirty=self.dirty, capture_draft=self.capture_draft,
                       can_undo=bool(self.undo), can_redo=bool(self.redo),
                       history_bytes=self._history_bytes, history_budget_bytes=HISTORY_MAX_BYTES)
@@ -188,39 +205,71 @@ class StudioService:
         self._history_bytes += cost
         self._trim_history()
 
-    def replace(self, document, *, edited=True):
+    def replace(self, document, *, edited=True, compact=False):
         if edited and self.document is not None:
             self._clear_history(self.redo)
             self._push_history(self.undo, self.document)
         self.document = document
         self.dirty = edited
-        return self.snapshot()
+        return self.snapshot(compact=compact)
 
-    def list(self):
+    def _summary(self, name, revision, data, document, diagnostics):
+        # Store only immutable display fields, never actions or binding decisions.
+        item = dict(file=name, name=document.name, duration_ms=document.duration_ms,
+                    event_count=document.event_count, revision=revision,
+                    can_bind=bool(data.get("actions")) and not diagnostics and min(document.base) == 720,
+                    description=data.get("description", ""), error="；".join(diagnostics))
+        if isinstance(item["description"], str) and len(item["description"]) + len(item["error"]) <= METADATA_TEXT_LIMIT:
+            self._metadata[name] = item
+            self._metadata.move_to_end(name)
+            if len(self._metadata) > METADATA_ENTRIES:
+                self._metadata.popitem(last=False)
+        return item.copy()
+
+    def _library_item(self, name):
+        revision = None
+        try:
+            raw = _read_bytes(self.path(name))
+            revision = hashlib.sha256(raw).hexdigest()
+            cached = self._metadata.get(name)
+            if cached is not None and cached["revision"] == revision:
+                self._metadata.move_to_end(name)
+                return cached.copy()
+            data = _decode(raw)
+            document = RecordingDocument.from_dict(data)
+            return self._summary(name, revision, data, document, document.diagnostics)
+        except (OSError, ValueError, TypeError, KeyError, OverflowError, RecursionError) as error:
+            # A rejected path or oversized file is never read again just to display an error.
+            self._metadata.pop(name, None)
+            return dict(file=name, name=Path(name).stem, duration_ms=0, event_count=0,
+                        revision=revision, can_bind=False, error=str(error))
+
+    def list(self, *, compact=False):
         items = []
-        if self.initialization_error: self.initialize_library()
-        library_errors = {'defaults': self.initialization_error} if self.initialization_error else {}
-        try: defaults = default_recordings(self.directory)
+        if self.initialization_error:
+            self.initialize_library()
+        library_errors = {"defaults": self.initialization_error} if self.initialization_error else {}
+        try:
+            defaults = default_recordings(self.directory)
         except (OSError, ValueError) as error:
             defaults = {}
-            library_errors['defaults'] = str(error)
-        if self.directory.exists():
-            for path in sorted(self.directory.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
-                if path.name.startswith("."):
-                    continue
-                try:
-                    data, revision = read_json(self.path(path.name))
-                    snap = RecordingDocument.from_dict(data).snapshot()
-                    items.append(dict(file=path.name, name=snap["name"], duration_ms=snap["duration_ms"],
-                                      event_count=len(snap["events"]), modified=path.stat().st_mtime,
-                                      revision=revision, is_default=path.name in defaults,
-                                      default_id=defaults.get(path.name),
-                                      can_bind=bool(data.get('actions')) and not snap['diagnostics'] and min(snap['base']) == 720,
-                                      description=data.get('description', ''), error="；".join(snap["diagnostics"])))
-                except Exception as error:
-                    items.append(dict(file=path.name, name=path.stem, duration_ms=0, event_count=0,
-                                      modified=path.stat().st_mtime, revision=hashlib.sha256(path.read_bytes()).hexdigest(),
-                                      is_default=path.name in defaults, can_bind=False, error=str(error)))
+            library_errors["defaults"] = str(error)
+        names = {}
+        for path in self.directory.glob("*.json"):
+            if path.name.startswith("."):
+                continue
+            try:
+                names[path.name] = path.lstat().st_mtime
+            except FileNotFoundError:
+                continue
+            except OSError:
+                names[path.name] = 0
+        for removed in self._metadata.keys() - names.keys():
+            del self._metadata[removed]
+        for name in sorted(names, key=names.get, reverse=True):
+            item = self._library_item(name)
+            item.update(modified=names[name], is_default=name in defaults, default_id=defaults.get(name))
+            items.append(item)
         selected = None
         try:
             value = read_json(self.directory / ".selected.json")[0]
@@ -233,16 +282,20 @@ class StudioService:
             records, binding_revision = binding_snapshot(self.directory)
             bindings = {key: value['file'] for key, value in records.items()}
             tasks = task_catalog(self.root, bindings=records)
-            for task_id in bindings:
+            # binding_snapshot already validated this revision, including IDs and modes.
+            for task_id, filename in bindings.items():
                 try:
-                    resolve_task_recording(self.directory, task_id)
+                    library_recording_path(self.directory, filename, must_exist=True)
                 except (OSError, ValueError) as error:
                     binding_errors[task_id] = str(error)
+            associations = {}
             for task in tasks:
                 task['binding_error'] = binding_errors.get(task['id'])
+                if binding := task.get('binding'):
+                    associations.setdefault(binding['file'], []).append(
+                        dict(id=task['id'], label=task['label'], mode=binding['mode']))
             for item in items:
-                item['bindings'] = [dict(id=task['id'], label=task['label'], mode=task['binding']['mode'])
-                                    for task in tasks if (task.get('binding') or {}).get('file') == item['file']]
+                item['bindings'] = associations.get(item['file'], [])
         except (OSError, ValueError) as error:
             binding_errors = {'catalog': str(error)}
         folders, folder_revision = [], None
@@ -250,11 +303,14 @@ class StudioService:
             groups, folder_revision = recording_folders.snapshot(self.directory)
             for item in items:
                 item['folder_id'] = groups['members'].get(item['file'])
-            folders = [{**folder, 'id': ident, 'count': sum(item.get('folder_id') == ident for item in items)}
-                       for ident, folder in groups['folders'].items()]
+            counts = Counter(item["folder_id"] for item in items)
+            folders = [dict(folder, id=ident, count=counts[ident]) for ident, folder in groups["folders"].items()]
         except (OSError, ValueError) as error:
             library_errors['folders'] = str(error)
         binding_errors.update(library_errors)
+        if compact:
+            tasks = [dict({key: task[key] for key in PICKER_FIELDS if key in task},
+                          requires_binding=requires_recording(task)) for task in tasks]
         return dict(items=items, selected_file=selected, root=str(self.directory),
                     task_bindings=bindings, binding_errors=binding_errors, tasks=tasks, binding_revision=binding_revision,
                     folders=folders, folder_revision=folder_revision)
@@ -263,6 +319,7 @@ class StudioService:
         if self._closed:
             raise RuntimeError("脚本工具服务已关闭。")
         params = params or {}
+        compact = params.get("view") == "editor"
         if method == 'box_speed_start':
             self.require_idle()
             from box_speed_native import SpeedJob, initialize_runtime
@@ -290,7 +347,7 @@ class StudioService:
             from window_geometry import prepare_window, STANDARD_BASE
             return prepare_window(params.get('hwnd'), params.get('base', STANDARD_BASE))
         if method == "list":
-            return self.list()
+            return self.list(compact=compact)
         if method in ('create_folder', 'rename_folder'):
             return recording_folders.save_folder(self.directory, params.get('name'), params.get('folder_revision'),
                                                   params.get('folder_id') if method == 'rename_folder' else None)
@@ -307,7 +364,7 @@ class StudioService:
                 self.document = None
                 self.file, self.revision, self.dirty = None, None, False
                 self._clear_history()
-            result['document'] = self.snapshot() if self.document is not None else dict(empty=True)
+            result['document'] = self.snapshot(compact=compact) if self.document is not None else dict(empty=True)
             return result
         if method == 'execution_plan':
             return execution_plan(self.root, params.get('name'), params.get('entry'), params.get('overrides'),
@@ -326,20 +383,25 @@ class StudioService:
                 if self.file == filename:
                     data, revision = read_json(self.path(result['file']))
                     self.open_document(RecordingDocument.from_dict(data), file=result['file'], revision=revision)
-                result['document'] = self.snapshot() if self.document is not None else dict(empty=True)
+                result['document'] = self.snapshot(compact=compact) if self.document is not None else dict(empty=True)
                 return result
             result = delete_recording(self.directory, filename, params.get('revision'))
             if self.file == filename:
                 self.document = None
                 self.file, self.revision, self.dirty = None, None, False
                 self._clear_history()
-            result['document'] = self.snapshot() if self.document is not None else dict(empty=True)
+            result['document'] = self.snapshot(compact=compact) if self.document is not None else dict(empty=True)
             return result
         if method in ('bind_file', 'set_file_bindings'):
             self.require_idle()
             filename = params.get('file')
             if filename == self.file: self.require_clean()
             tasks = {item['id']: item for item in task_catalog(self.root)}
+            displayed = params.get('catalog_ids')
+            if displayed is not None and (not isinstance(displayed, list)
+                                          or any(not isinstance(key, str) for key in displayed)
+                                          or set(displayed) != set(tasks)):
+                raise ValueError('任务列表已变化，请刷新之后重新选择。')
             targets = params.get('tasks') if method == 'set_file_bindings' else {params.get('task_id'):params.get('mode','pipeline')}
             if not isinstance(targets, dict): raise ValueError('任务选择格式无效。')
             for ident, mode in targets.items():
@@ -348,7 +410,7 @@ class StudioService:
             if not targets:
                 revision = hashlib.sha256(self.path(filename).read_bytes()).hexdigest()
                 if revision != params.get('revision'): raise ValueError('脚本已被其他窗口修改，请刷新后重试。')
-                return set_file_bindings(self.directory, filename, {}, revision, params.get('binding_revision'))
+                return set_file_bindings(self.directory, filename, {}, revision, params.get('binding_revision'), known_tasks=tasks if displayed is not None else None)
             saved, revision = read_json(self.path(filename))
             if revision != params.get('revision'): raise ValueError('脚本已被其他窗口修改，请刷新后重试。')
             document = RecordingDocument.from_dict(saved)
@@ -356,7 +418,7 @@ class StudioService:
             if not saved.get('actions') or document.diagnostics or min(document.base) != 720:
                 raise ValueError('请先保存有完整操作的720基准脚本。')
             if method == 'set_file_bindings':
-                return set_file_bindings(self.directory, filename, targets, revision, params.get('binding_revision'))
+                return set_file_bindings(self.directory, filename, targets, revision, params.get('binding_revision'), known_tasks=tasks if displayed is not None else None)
             return bind_task_recording(self.directory, params['task_id'], filename, expected_revision=revision, mode=params.get('mode','pipeline'))
         if method == 'capture_discard':
             return self.discard_capture()
@@ -365,7 +427,7 @@ class StudioService:
                 raise ValueError('仅录制开始前可以取消准备。')
             return dict(cancelled=True, document=self.discard_capture())
         if method == "snapshot":
-            return self.snapshot()
+            return self.snapshot(compact=compact)
         if method == "capture_status":
             return self.capture.snapshot() if self.capture else dict(state="idle", elapsed_ms=0, event_count=0, error="")
         if method == "capture_stop":
@@ -379,7 +441,7 @@ class StudioService:
                 self.dirty = True
                 self.capture_finished = True
                 self.capture_draft = True
-            return self.snapshot()
+            return self.snapshot(compact=compact)
         if method in {"capture_pause", "capture_resume", "capture_mark"}:
             if self.capture is None:
                 raise ValueError("没有正在进行的录制。")
@@ -397,18 +459,18 @@ class StudioService:
             file = params["file"]
             data, revision = read_json(self.path(file))
             document = RecordingDocument.from_dict(data)
-            return self.open_document(document, file=file, revision=revision)
+            return self.open_document(document, file=file, revision=revision, compact=compact)
         if method == "import":
             data, _ = read_json(Path(params["path"]))
             document = (RecordingDocument.from_source_macro(data) if isinstance(data, dict) and data.get("schema") == "zaomeng.macro"
                         else RecordingDocument.from_dict(data))
-            return self.open_document(document, edited=True)
+            return self.open_document(document, edited=True, compact=compact)
         if method == "new":
-            return self.open_document(RecordingDocument.from_dict(dict(version=1, name="新脚本", base=[1148, 720], actions=[])), edited=True)
+            return self.open_document(RecordingDocument.from_dict(dict(version=1, name="新脚本", base=[1148, 720], actions=[])), edited=True, compact=compact)
         if method == "discard":
             if self.file:
                 data, revision = read_json(self.path(self.file))
-                return self.open_document(RecordingDocument.from_dict(data), file=self.file, revision=revision)
+                return self.open_document(RecordingDocument.from_dict(data), file=self.file, revision=revision, compact=compact)
             self.document = None
             self.dirty = False
             self.capture_draft = False
@@ -426,28 +488,28 @@ class StudioService:
             return self.capture.snapshot()
         document = self.require_document()
         if method == "set_duration":
-            return self.replace(document.set_duration(params["duration_ms"]))
+            return self.replace(document.set_duration(params["duration_ms"]), compact=compact)
         if method == "edit":
-            return self.replace(document.edit(params["id"], params["changes"]))
+            return self.replace(document.edit(params["id"], params["changes"]), compact=compact)
         if method == "insert":
-            return self.replace(document.insert(params["changes"]))
+            return self.replace(document.insert(params["changes"]), compact=compact)
         if method == "delete":
-            return self.replace(document.delete(params["id"]))
+            return self.replace(document.delete(params["id"]), compact=compact)
         if method == "delete_many":
-            return self.replace(document.delete_many(params["ids"]))
+            return self.replace(document.delete_many(params["ids"]), compact=compact)
         if method == "move_many":
-            return self.replace(document.move_many(params["ids"], params["delta_ms"]))
+            return self.replace(document.move_many(params["ids"], params["delta_ms"]), compact=compact)
         if method == 'copy_many':
             return document.copy_many(params['ids'])
         if method == 'paste_many':
             pasted, selected = document.paste_many(params['clipboard'], params['at_ms'])
-            result = self.replace(pasted)
+            result = self.replace(pasted, compact=compact)
             result['selected_ids'] = selected
             return result
         if method == "marker":
-            return self.replace(document.add_marker(params["at_ms"], params.get("label") or "阶段标记"))
+            return self.replace(document.add_marker(params["at_ms"], params.get("label") or "阶段标记"), compact=compact)
         if method == "repair":
-            return self.replace(document.repair_releases())
+            return self.replace(document.repair_releases(), compact=compact)
         if method in {"undo", "redo"}:
             source, target = (self.undo, self.redo) if method == "undo" else (self.redo, self.undo)
             if not source:
@@ -456,27 +518,32 @@ class StudioService:
             self._push_history(target, document)
             self.document = restored
             self.dirty = True
-            return self.snapshot()
+            return self.snapshot(compact=compact)
         if method == "rename":
             data = document.to_dict(strict=False)
             data["name"] = params["name"].strip()
-            return self.replace(RecordingDocument.from_dict(data))
+            return self.replace(RecordingDocument.from_dict(data), compact=compact)
         if method == "save":
-            name = params.get("file") or self.file
-            if not name:
-                name = document.snapshot()["name"].strip() + ".json"
-            path = self.path(name)
-            existed = path.exists()
-            if existed:
-                if name != self.file or self.revision is None:
+            name = params.get("file") or self.file or (document.name.strip() + ".json")
+            data = document.to_dict()
+            self.directory.mkdir(parents=True, exist_ok=True)
+            with _binding_lock(self.directory):
+                path = self.path(name)
+                existing = name == self.file and self.revision is not None
+                if not existing and path.exists():
                     raise ValueError("同名脚本已存在，请使用另一个名称。")
-                if read_json(path)[1] != self.revision:
-                    raise ValueError("文件已被其他程序修改，未覆盖。请导出当前草稿后重新加载。")
-            revision = atomic_json(path, document.to_dict(), overwrite=existed)
+                revision = atomic_json(path, data, overwrite=existing,
+                                       expected_revision=self.revision if existing else None)
             self.file, self.revision = name, revision
             self.dirty = False
             self.capture_draft = False
-            return self.snapshot()
+            result = self.snapshot(compact=compact)
+            if compact:
+                # The UI can update one already-known row without rebuilding the catalog.
+                item = self._summary(name, revision, data, document, result["diagnostics"])
+                item["modified"] = time.time()
+                result["saved_item"] = item
+            return result
         if method == "export":
             target = Path(params["path"])
             resolved = target.resolve()

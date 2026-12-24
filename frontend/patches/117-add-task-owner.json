@@ -1,0 +1,25 @@
+{
+  "path": "MFAAvalonia/ViewModels/UsersControls/AddTaskDialogViewModel.cs",
+  "steps": [
+    {
+      "description": "Associate the add dialog with the instance that opened it.",
+      "find": "    public ISukiDialog Dialog { get; set; }",
+      "replace": "    private readonly TaskQueueViewModel _owner;\n    public ISukiDialog Dialog { get; set; }"
+    },
+    {
+      "description": "Capture the original instance.",
+      "find": "        Dialog = dialog;",
+      "replace": "        _owner = taskQueueViewModel;\n        Dialog = dialog;"
+    },
+    {
+      "description": "Cancel an obsolete dialog if the active tab has changed.",
+      "find": "        var vm = Instances.InstanceTabBarViewModel.ActiveTab.TaskQueueViewModel;",
+      "replace": "        var vm = _owner;\n        if (!ReferenceEquals(vm, Instances.InstanceTabBarViewModel.ActiveTab?.TaskQueueViewModel))\n        {\n            Dialog.Dismiss();\n            return;\n        }"
+    },
+    {
+      "description": "Publish all additions once and keep failed drafts in the owning queue.",
+      "find": "        vm.Processor.InstanceConfiguration.SetValue(ConfigurationKeys.TaskItems,\n            vm.TaskItemViewModels.Where(m => !m.IsResourceOptionItem).Select(model => model.InterfaceItem).ToList());\n\n        var totalAdded = Sources.Sum(s => s.AddCount) + SpecialTasks.Sum(s => s.AddCount);\n        if (totalAdded > 0)\n",
+      "replace": "        var totalAdded = Sources.Sum(s => s.AddCount) + SpecialTasks.Sum(s => s.AddCount);\n        if (totalAdded > 0 && vm.SaveQueueChanges())\n"
+    }
+  ]
+}

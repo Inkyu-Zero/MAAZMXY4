@@ -440,7 +440,9 @@ def _grab(ctx: Context) -> np.ndarray | None:
     ctrl = ctx.tasker.controller
     if not _RES_SET[0]:
         try:
-            # 不再放大：模板是 940×590 原生尺度裁的，放大反而插值糊掉
+            from view_scale import ensure_view_scale
+            ensure_view_scale(ctrl)
+            # 模板按原始画布裁剪。任务收尾时只恢复这个临时开关。
             ctrl.set_screenshot_use_raw_size(True)
         except Exception:  # noqa: BLE001
             pass
@@ -676,10 +678,8 @@ class JzldRun(CustomAction):
             # 「脚本与当前720截图尺寸不一致，请使用相同游戏布局重新录制。」
             # （真实踩过：更新后先跑炼丹、再跑悬赏，悬赏一开始就失败。）
             try:
-                pass
-                # 不再改 controller 截图尺寸（会和 MFA 停任务时的配置恢复抢写），
-                # 改成按实际帧尺寸重算 pipeline 的 roi，见 adventure.rescale_pipeline。
-
+                if _RES_SET[0]:
+                    context.tasker.controller.set_screenshot_use_raw_size(False)
             except Exception:  # noqa: BLE001
                 pass
             _RES_SET[0] = False

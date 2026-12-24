@@ -1,0 +1,15 @@
+{
+  "path": "MFAAvalonia/Extensions/MaaFW/MaaInterface.cs",
+  "steps": [
+    {
+      "description": "Track task icon updates weakly and keep unknown task fields through clones.",
+      "find": "        [JsonProperty(\"pipeline_override\")] public Dictionary<string, JToken>? PipelineOverride;\n\n        /// <summary>获取显示名称（优先 Label，否则 Name）</summary>\n        [JsonIgnore]\n        public string DisplayName => Label ?? Name ?? string.Empty;\n\n        /// <summary>解析后的图标路径（用于 UI 绑定）</summary>\n        [ObservableProperty] [JsonIgnore] private string? _resolvedIcon;\n\n        /// <summary>是否有图标</summary>\n        [ObservableProperty] [JsonIgnore] private bool _hasIcon;\n\n        /// <summary>\n        /// 初始化图标（解析图标路径）\n        /// </summary>\n        public void InitializeIcon()\n        {\n            UpdateIcon();\n            LanguageHelper.LanguageChanged += OnLanguageChangedForIcon;\n        }\n\n",
+      "replace": "        [JsonExtensionData] public IDictionary<string, JToken>? ExtraTaskFields { get; set; }\n\n        [JsonProperty(\"pipeline_override\")] public Dictionary<string, JToken>? PipelineOverride;\n\n        /// <summary>获取显示名称（优先 Label，否则 Name）</summary>\n        [JsonIgnore]\n        public string DisplayName => Label ?? Name ?? string.Empty;\n\n        /// <summary>解析后的图标路径（用于 UI 绑定）</summary>\n        [ObservableProperty] [JsonIgnore] private string? _resolvedIcon;\n\n        /// <summary>是否有图标</summary>\n        [ObservableProperty] [JsonIgnore] private bool _hasIcon;\n\n        /// <summary>\n        /// 初始化图标（解析图标路径）\n        /// </summary>\n        public void InitializeIcon()\n        {\n            UpdateIcon();\n            TaskLanguageUpdates.Track(this, OnLanguageChangedForIcon);\n        }\n\n"
+    },
+    {
+      "description": "Carry future and legacy task-option properties through host serialization.",
+      "find": "    public class MaaInterfaceSelectOption\n    {",
+      "replace": "    public class MaaInterfaceSelectOption\n    {\n        [JsonExtensionData] public IDictionary<string, JToken>? ExtraOptionFields { get; set; }\n"
+    }
+  ]
+}

@@ -6,6 +6,7 @@ click is one And recognition on one image followed by one native action.
 from copy import deepcopy
 from collections import Counter
 import json
+from math import ceil
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -53,9 +54,47 @@ def landmark_fast_roi(roi, geometry):
     return result if result != roi else None
 
 
+def _fixed_probes(bank):
+    """Expand authored screen crops at build time, never the action's match box."""
+    from refresh_roi import BASE_W, BASE_H
+    probes = deepcopy(bank['recognizers'])
+    margin = bank['fixed_probe_margin']
+    radius = margin['min_px']
+
+    def pad(params):
+        roi = params.get('roi')
+        if not isinstance(roi, list) or len(roi) != 4 or 'roi_offset' in params:
+            return  # A relative probe follows its anchor already.
+        x, y, width, height = roi
+        if min(x, y) < 0 or min(width, height) <= 0:
+            return
+        # The short side stays at 720. Horizontal drift grows toward the right.
+        # One extra horizontal pixel covers percentage rounding on small probes.
+        dx = max(radius, ceil((x + width / 2) * margin['width_drift_px'] / BASE_W) + 1)
+        left, top = max(0, x - dx), max(0, y - radius)
+        # Maa clips to the actual frame. Clipping at the authored width here
+        # would lose the right edge of close buttons on slightly wider frames.
+        params['roi'] = [left, top, x + width + dx - left,
+                         min(BASE_H, y + height + radius) - top]
+
+    for name, probe in probes.items():
+        params = probe.get('param', {})
+        template = params.get('template')
+        if (probe.get('type') != 'TemplateMatch' or not isinstance(template, str)
+                or not template.startswith('navigation/templates/') or params.get('index', 0) != 0
+                or not isinstance(params.get('roi'), list) or 'roi_offset' in params):
+            continue
+        pad(params)
+        # Only the color sample paired with a fixed template may move.
+        color = probes.get(name + '_Color', {})
+        if color.get('type') == 'ColorMatch':
+            pad(color['param'])
+    return probes
+
+
 def compile_library(bank, root=ROOT):
     nodes = {}
-    for name, recognition in bank['recognizers'].items():
+    for name, recognition in _fixed_probes(bank).items():
         nodes[name] = dict(deepcopy(bank['templates']['read']), recognition=recognition)
     for ident, screen in bank['screens'].items():
         parts = list(screen['all_of'])
@@ -92,6 +131,8 @@ def compile_library(bank, root=ROOT):
                 if not thresholds:
                     raise ValueError('Empty template thresholds: ' + name)
                 part['threshold'] = thresholds[min(index, len(thresholds) - 1)]
+            if template in bank.get('landmark_thresholds', {}):
+                part['threshold'] = bank['landmark_thresholds'][template]
             alternatives.append(dict(recognition=dict(type='TemplateMatch', param=part)))
             if template in geometry:
                 roi = landmark_fast_roi(part.get('roi'), geometry[template])
@@ -143,7 +184,8 @@ def build(root=ROOT):
     from mainline_tasks import stages, names
     bank['routines']['stages'].update({names(stage)['target']:stage['town'] for stage in stages(root)})
     nodes = compile_library(bank, root)
-    write(root / 'assets/resource/base/pipeline/navigation.json', nodes)
+    from refresh_roi import write_generated_pipeline
+    write_generated_pipeline(root / 'assets/resource/base/pipeline/navigation.json', nodes)
     write(root / 'agent/data/navigation/routines.json', bank['routines'])
     return nodes
 

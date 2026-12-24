@@ -20,6 +20,7 @@ class TaskGenerationTests(unittest.TestCase):
             output = Path(temporary)
             pipeline = output / 'assets/resource/base/pipeline'
             pipeline.mkdir(parents=True)
+            shutil.copytree(ROOT/'assets/resource/base/pipeline_src', pipeline.parent/'pipeline_src')
             for relative in ('assets/interface.json', 'tools/script_task_profiles.json',
                              'tools/bounty_task_template.json', 'agent/data/navigation/mainline-stages.json',
                              'agent/data/navigation/mainline-scenes.json', 'agent/data/navigation/stage-scroll.json'):

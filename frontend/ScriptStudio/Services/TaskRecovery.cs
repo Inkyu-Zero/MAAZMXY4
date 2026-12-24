@@ -46,6 +46,7 @@ public static class TaskRecovery
             if (outcome.Status == TaskAttemptStatus.Cancelled)
                 throw new OperationCanceledException(outcome.Reason, token);
             if (outcome.Status == TaskAttemptStatus.Success) return MaaJobStatus.Succeeded;
+            TaskRunReporter.Failure(processor, outcome.Reason);
             processor.AddLog($"error: 任务已停止。{outcome.FailureText} {TaskAttempt.ScreenshotHint}");
             return MaaJobStatus.Failed;
         }
@@ -143,6 +144,7 @@ public static class TaskRecovery
         private TaskProcessIdentity? _target;
         private IntPtr _window;
         private readonly TaskRecordingRevision _revision = new();
+        private bool _taskStartMindConfirmed;
         private TaskWindowSize _clientSize = new(1147, 720);
         private TaskWindowIdentity? _windowIdentity;
 
@@ -198,6 +200,7 @@ public static class TaskRecovery
             parameters["run_id"] = runId;
             parameters["instance_id"] = processor.InstanceId;
             parameters["status_path"] = statusPath;
+            if (!resume && _taskStartMindConfirmed) parameters["skip_task_start_mind"] = true;
             _revision.Apply(parameters);
             MaaJobStatus status;
             try
@@ -244,7 +247,10 @@ public static class TaskRecovery
             if (checkpoint == null) return TaskAttempt.Fatal("本轮状态格式无效。");
             var result = TaskRecoveryPolicy.ReadCheckpoint(checkpoint, runId, processor.InstanceId, resume);
             if (TaskRecoveryPolicy.CheckpointBelongsTo(checkpoint, runId, processor.InstanceId))
+            {
                 _revision.Observe(checkpoint);
+                _taskStartMindConfirmed |= checkpoint["task_start_mind_confirmed"]?.GetValue<bool>() == true;
+            }
             if ((result.Status is TaskAttemptStatus.Success or TaskAttemptStatus.Ready) && status != MaaJobStatus.Succeeded)
                 return TaskAttempt.Fatal("原生任务未成功结束，未计入完成次数。");
             if (result.Status == TaskAttemptStatus.Recoverable && result.Reason == "window_lost" && !IsLostTarget())
@@ -261,6 +267,7 @@ public static class TaskRecovery
             token.ThrowIfCancellationRequested();
             if (_target == null) return TaskAttempt.Fatal("没有经过校验的恢复目标。");
             if (!SelectionStillCompatible()) return TaskAttempt.Fatal("所选游戏窗口已变化，未重启原目标。");
+            TaskRunReporter.Update(processor, state => state with { Phase = "restart", Restarts = attempt });
             processor.AddLog($"任务：本轮自动恢复 {attempt}/{options.MaxRetries}，已完成轮数保持不变。");
             using var reconnection = GameManagementService.SuppressReconnection(processor);
             return await TaskRecoveryPolicy.RestartAsync(this, slot, token,
@@ -312,7 +319,7 @@ public static class TaskRecovery
                 EnsureUnshared(pid);
                 var current = ReadWindow(window.Handle);
                 if (!MatchesWindow(current, window, pid) || !current.HasUsableBounds
-                    || !_clientSize.SameNormalizedFrame(current.ClientSize)) continue;
+                    || !_clientSize.CompatibleBounds(current.ClientSize)) continue;
                 _window = window.Handle;
                 _windowIdentity = current.Identity;
                 await DispatcherHelper.RunOnMainThreadAsync(() =>
@@ -345,7 +352,7 @@ public static class TaskRecovery
                 var current = ReadWindow(window.Handle);
                 if (!MatchesWindow(current, window, pid)) return false;
                 if (readiness.Observe(new[] { current }, clock.Elapsed) != null
-                    && current.HasUsableBounds && current.ClientSize == _clientSize) return true;
+                    && current.HasUsableBounds && _clientSize.CompatibleBounds(current.ClientSize)) return true;
                 await Task.Delay(100, token);
             }
             throw new InvalidOperationException("标准窗口尺寸未稳定，未连接或发送游戏输入。");
@@ -517,7 +524,7 @@ public static class TaskRecovery
         GetWindowThreadProcessId(window, out var pid);
         return unchecked((int)pid);
     }
-    private static TaskWindowCandidate ReadWindow(IntPtr window) =>
+    internal static TaskWindowCandidate ReadWindow(IntPtr window) =>
         TaskWindowCoordinates.InPhysicalPixels(SetThreadDpiAwarenessContext, () => ReadWindowPhysical(window));
 
     private static TaskWindowCandidate ReadWindowPhysical(IntPtr window)

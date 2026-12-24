@@ -8,6 +8,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using MFAAvalonia.Extensions.MaaFW;
 
 namespace MFAAvalonia.Views.Pages;
@@ -24,7 +25,7 @@ public sealed partial class ScriptStudioView
     private Button _deleteFile = null!;
     private Expander? _recordingExpander;
     private bool _libraryNarrow;
-    private JsonNode? CurrentLibraryItem => _files.FirstOrDefault(item => item?["file"]?.GetValue<string>() == _vm.File);
+    private JsonNode? CurrentLibraryItem => _vm.File is { } name ? _byFile.GetValueOrDefault(name) : null;
 
     private Control BuildLibraryTab()
     {
@@ -112,7 +113,11 @@ public sealed partial class ScriptStudioView
             var tools = Wrap(Button("新建", NewScriptAsync), Button("新建文件夹", CreateFolderAsync, allowDuringTask: true), Button("导入…", ImportAsync), rename, _deleteFile, Button("刷新", RefreshLibraryAsync, allowDuringTask: true), _libraryCount);
             foreach (var button in tools.Children.OfType<Button>()) { button.Padding = new Thickness(10, 6); button.MinHeight = 32; }
             _libraryCount.VerticalAlignment = VerticalAlignment.Center; _libraryCount.Opacity = .6; _libraryCount.FontSize = 12;
-            pane.Children.Add(tools);
+            BuildBindingTarget();
+            var commands = new StackPanel { Spacing = 5 };
+            commands.Children.Add(tools);
+            commands.Children.Add(_bindingTarget);
+            pane.Children.Add(commands);
         }
         Grid.SetRow(search, 1); pane.Children.Add(search);
         list.MinHeight = 0; list.ClipToBounds = true;
@@ -188,7 +193,7 @@ public sealed partial class ScriptStudioView
 
     private async Task RefreshLibraryAsync()
     {
-        var result = await _vm.Client.CallAsync("list");
+        var result = await _vm.Client.CallAsync("list", new JsonObject { ["view"] = "editor" });
         _files = result["items"]!.AsArray(); _availableTasks = result["tasks"]?.AsArray() ?? new JsonArray();
         _folders = result["folders"]?.AsArray() ?? new JsonArray();
         _folderRevision = result["folder_revision"]?.GetValue<string>();
@@ -196,28 +201,84 @@ public sealed partial class ScriptStudioView
         if (result["binding_errors"] is JsonObject errors && errors.Count > 0)
             _status.Text = string.Join("；", errors.Select(error => error.Value?.GetValue<string>()).Where(error => !string.IsNullOrEmpty(error)).Distinct());
         else if (MaaProcessor.Processors.Any(p => p.IsTaskRunActive)) _status.Text = RunningHint;
+        RefreshLibraryRows();
+    }
+
+    private bool UpdateSavedRow(string? originalFile)
+    {
+        if (_vm.File is not { } file || file != originalFile || !_byFile.TryGetValue(file, out var previous)
+            || _vm.Document?["saved_item"] is not JsonObject saved || saved["file"]?.GetValue<string>() != file)
+            return false;
+
+        // Keep folder, default-template and binding metadata from the last consistent catalog.
+        var updated = previous.DeepClone().AsObject();
+        foreach (var (key, value) in saved) updated[key] = value?.DeepClone();
+        _files.Remove(previous);
+        _files.Insert(0, updated);
+        RefreshLibraryRows();
+        return true;
+    }
+
+    private void RefreshLibraryRows()
+    {
+        IndexLibrary();
+        if (TopLevel.GetTopLevel(this) is { } top)
+            StudioBindingIndex.For(top).Refresh(_availableTasks, _byFile, _bindingRevision != null);
+        UpdateBindingTarget();
+        var old = _sync;
+        _sync = true;
+        try
+        {
+            _editorPicker.ItemsSource = _files.Where(item => item != null).ToList();
+            _libraryCount.Text = $"{_files.Count} 个脚本";
+        }
+        finally { _sync = old; }
         FilterLibrary();
+    }
+
+    private readonly DispatcherTimer _libraryDelay = new() { Interval = TimeSpan.FromMilliseconds(160) };
+    private readonly DispatcherTimer _editorDelay = new() { Interval = TimeSpan.FromMilliseconds(160) };
+    private bool _attached;
+
+    private void WireFilter(TextBox query, ListBox list, DispatcherTimer delay)
+    {
+        query.TextChanged += (_, _) =>
+        {
+            delay.Stop();
+            if (_attached) delay.Start();
+        };
+        delay.Tick += (_, _) =>
+        {
+            delay.Stop();
+            if (_attached) PopulateLibrary(list, query.Text?.Trim() ?? "");
+        };
+    }
+
+    private void PopulateLibrary(ListBox list, string query)
+    {
+        var old = _sync;
+        _sync = true;
+        try
+        {
+            var rows = LibraryRows(query);
+            list.ItemsSource = rows;
+            list.SelectedItem = _selectedLibraryGroup == null
+                ? rows.FirstOrDefault(item => item?["file"]?.GetValue<string>() == _vm.File && !IsLibraryGroup(item!))
+                : rows.FirstOrDefault(item => item != null && IsLibraryGroup(item)
+                    && (item["id"]?.GetValue<string>() ?? "") == _selectedLibraryGroup);
+        }
+        finally { _sync = old; }
     }
 
     private void FilterLibrary()
     {
+        _libraryDelay.Stop(); _editorDelay.Stop();
+        PopulateLibrary(_library, _search.Text?.Trim() ?? "");
+        PopulateLibrary(_editorLibrary, _editorSearch.Text?.Trim() ?? "");
+        var old = _sync;
         _sync = true;
-        try
-        {
-            foreach (var pair in new[] { (_library, _search), (_editorLibrary, _editorSearch) })
-            {
-                var query = pair.Item2.Text?.Trim() ?? "";
-                var files = LibraryRows(query);
-                pair.Item1.ItemsSource = files;
-                pair.Item1.SelectedItem = _selectedLibraryGroup == null
-                    ? files.FirstOrDefault(item => item?["file"]?.GetValue<string>() == _vm.File && !IsLibraryGroup(item!))
-                    : files.FirstOrDefault(item => item != null && IsLibraryGroup(item) && (item["id"]?.GetValue<string>() ?? "") == _selectedLibraryGroup);
-            }
-            _editorPicker.ItemsSource = _files.Where(item => item != null).ToList();
-            _editorPicker.SelectedItem = _files.FirstOrDefault(item => item?["file"]?.GetValue<string>() == _vm.File);
-            _libraryCount.Text = $"{_files.Count} 个脚本";
-        }
-        finally { _sync = false; }
+        try { _editorPicker.SelectedItem = CurrentLibraryItem; }
+        finally { _sync = old; }
     }
 
     private async Task ShowBindingFlyoutAsync(JsonNode item, Button anchor)
@@ -225,43 +286,32 @@ public sealed partial class ScriptStudioView
         var filename = item["file"]!.GetValue<string>();
         if (_vm.File == filename && !await EnsureSavedAsync()) return;
         var file = _files.FirstOrDefault(value => value?["file"]?.GetValue<string>() == filename);
-        if (file == null || _bindingRevision == null) return;
+        if (file == null || _bindingRevision == null || file["revision"] == null)
+        {
+            _status.Text = "无法读取脚本或绑定版本，请检查文件并刷新脚本库。";
+            return;
+        }
         var revision = _bindingRevision;
-        var controls = new List<(CheckBox Check, string Id, string Mode)>();
-        var content = new StackPanel { Spacing = 10, Width = 330 };
-        content.Children.Add(new TextBlock { Text = "绑定到任务", FontSize = 17, FontWeight = FontWeight.SemiBold });
-        content.Children.Add(new TextBlock { Text = "选择一个或多个任务。关卡任务会保留进关和退关流程，进入关卡后回放此脚本。", TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = .7 });
-        var tasks = new StackPanel { Spacing = 6 };
-        var other = new StackPanel { Spacing = 6 };
-        foreach (var task in _availableTasks.OfType<JsonObject>())
+        var owner = TopLevel.GetTopLevel(anchor);
+        var content = new TaskBindingPicker(_availableTasks, filename, file["can_bind"]?.GetValue<bool>() == true,
+            Math.Clamp((owner?.ClientSize.Height ?? 740) - 360, 106, 300))
         {
-            var stage = task["modes"]!.AsArray().Any(mode => mode!.GetValue<string>() == "pipeline");
-            var bound = task["binding"]?["file"]?.GetValue<string>();
-            var mode = bound == filename ? task["binding"]?["mode"]?.GetValue<string>() ?? (stage ? "pipeline" : "replace") : stage ? "pipeline" : "replace";
-            var caption = new StackPanel { Spacing = 2 };
-            caption.Children.Add(new TextBlock { Text = task["label"]?.GetValue<string>(), TextWrapping = TextWrapping.Wrap });
-            if (bound != null && bound != filename) caption.Children.Add(new TextBlock { Text = "将替换：“" + bound + "”", FontSize = 11, Opacity = .6 });
-            if (stage && bound == filename && mode == "replace") caption.Children.Add(new TextBlock { Text = "当前方式：仅执行脚本", FontSize = 11, Opacity = .65 });
-            var check = new CheckBox { Content = caption, IsChecked = bound == filename,
-                IsEnabled = file["can_bind"]?.GetValue<bool>() == true || bound == filename };
-            controls.Add((check, task["id"]!.GetValue<string>(), mode));
-            (stage ? tasks : other).Children.Add(check);
-        }
-        if (other.Children.Count > 0)
-        {
-            other.Children.Insert(0, new TextBlock { Text = "以下任务会仅回放脚本，跳过原有任务流程。", TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = Brushes.DarkOrange });
-            tasks.Children.Add(new Expander { Header = "其他任务（仅执行脚本）", Content = other, HorizontalAlignment = HorizontalAlignment.Stretch });
-        }
-        content.Children.Add(new ScrollViewer { Content = tasks, MaxHeight = 280 });
-        // Suki does not give a plain Flyout a surface; reuse the page's themed card.
-        var popup = new Flyout { Content = Card(content), Placement = PlacementMode.RightEdgeAlignedTop };
+            Width = Math.Clamp((owner?.ClientSize.Width ?? 450) - 84, 220, 376)
+        };
+        if (_focusedTask is { } task) content.FilterByTask(task.Entry);
+        var popup = new Flyout { Content = Card(new ScrollViewer { Content = content,
+            MaxHeight = Math.Max(218, (owner?.ClientSize.Height ?? 740) - 84),
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled }),
+            Placement = PlacementMode.RightEdgeAlignedTop };
         var apply = Button("确定", async () =>
         {
-            var chosen = new JsonObject();
-            foreach (var (check, id, mode) in controls) if (check.IsChecked == true) chosen[id] = mode;
             await _vm.Client.CallAsync("set_file_bindings", new JsonObject { ["file"] = filename,
-                ["revision"] = file["revision"]!.DeepClone(), ["binding_revision"] = revision, ["tasks"] = chosen });
-            popup.Hide(); await RefreshLibraryAsync(); _status.Text = "已更新“" + file["name"] + "”的任务绑定。";
+                ["revision"] = file["revision"]!.DeepClone(), ["binding_revision"] = revision,
+                ["catalog_ids"] = content.Choices.Ids, ["tasks"] = content.Choices.Serialize() });
+            popup.Hide();
+            ClearBindingTarget();
+            await RefreshLibraryAsync();
+            _status.Text = "已更新“" + file["name"] + "”的任务绑定。";
         }, true);
         content.Children.Add(Wrap(apply, Button("取消", async () => { popup.Hide(); await Task.CompletedTask; })));
         popup.ShowAt(TopLevel.GetTopLevel(anchor) != null ? anchor : _library);
@@ -293,7 +343,7 @@ public sealed partial class ScriptStudioView
         var fresh = _files.First(value => value?["file"]?.GetValue<string>() == filename)!;
         var result = await _vm.Client.CallAsync("rename_file", new JsonObject { ["file"] = filename,
             ["revision"] = fresh["revision"]!.DeepClone(), ["name"] = name });
-        if (_vm.File == filename) _vm.Apply(result["document"]!);
+        if (_vm.File == filename) _vm.Apply(result["document"]!, replaceDocument: false);
         await RefreshLibraryAsync(); _status.Text = "已重命名为“" + name + "”，原有任务绑定已保留。";
     }
 

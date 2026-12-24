@@ -22,7 +22,7 @@ using Newtonsoft.Json;
 // Exercise the actual built host generator, without constructing the app,
 // queue, controller or processor. Collaborators are inert memory objects; the
 // host's static toolkit initialization is confined to this test's output root.
-internal static class Program
+internal static partial class Program
 {
     private static T Empty<T>() => (T)RuntimeHelpers.GetUninitializedObject(typeof(T));
     private static void Set(object target, string field, object? value) => target.GetType()
@@ -48,7 +48,13 @@ internal static class Program
         foreach (var pair in source.Option!) pair.Value.Name = pair.Key;
         // Bypass the production setter's metadata/language/background services.
         typeof(MaaProcessor).GetField("<Interface>k__BackingField", BindingFlags.NonPublic | BindingFlags.Static)!.SetValue(null, source);
+        services[typeof(GuiSettingsUserControlModel)] = new Lazy<object>(() => Empty<GuiSettingsUserControlModel>());
+        VerifyInstanceWrites();
+        VerifyProfileAndMigration();
+        VerifyManagementWriteFailure();
+        VerifyQueuePersistence();
         VerifyManualTaskLoading(source);
+        VerifyRunFeedback();
         var saves=0;
         var generator = new TaskOptionGenerator(viewModel, () => saves++);
         var task = new MaaInterface.MaaInterfaceTask { Entry="Counter", Name="测试任务", Option =
@@ -67,6 +73,25 @@ internal static class Program
         Draw(window,"task-options-afk.png");
         afk.IsChecked=false; Dispatcher.UIThread.RunJobs();
         Check(count.IsEffectivelyEnabled && count.Text=="7","Disabling AFK restores the finite count");
+        var validate = typeof(TaskQueueViewModel).GetMethod("ValidateOptionsRecursive", BindingFlags.Static | BindingFlags.NonPublic)!;
+        string? Validate() => (string?)validate.Invoke(null, [task.Option]);
+        foreach (var bad in new[] { "0", "", "-1", "4294967295", "100000000000" })
+        {
+            count.Text = bad; Draw(window);
+            Check(Validate() != null && task.Option[1].Data!["刷取次数"] == "7", "Invalid finite edits must stay local");
+            afk.IsChecked = true; Draw(window);
+            Check(!count.IsEffectivelyEnabled && Validate() == null && count.Text == "7", "AFK ignores a disabled invalid draft");
+            afk.IsChecked = false; Draw(window);
+            Check(count.Text == "7" && Validate() == null, "Finite mode restores the last valid limit");
+        }
+        task.Option[0].Index = 1;
+        task.Option[1].Data!["刷取次数"] = "";
+        task.Option[3].Index = 1;
+        task.Option[3].SubOptions = [new() { Name="失败重试设置", Data=new() { ["失败重试次数"]="21" } }];
+        Check(Validate() == null, "Previously saved invalid finite fields must not block AFK");
+        task.Option[0].Index = 0;
+        Check(Validate() != null, "Finite mode must validate enabled fields");
+        task.Option[3].Index = 0;
         task.Option[1].Data!["刷取次数"]="-1";
         panel.Children.Clear(); generator.GenerateCommonPanelContent(panel,item); Draw(window);
         Check(task.Option[0].Index==1 && task.Option[1].Data!["刷取次数"]=="1","Legacy -1 is migrated to AFK with a usable finite value");
@@ -104,6 +129,84 @@ internal static class Program
         root.Idle=false;Dispatcher.UIThread.RunJobs();
         Check(!continuous.IsEffectivelyEnabled && !repeat.IsEffectivelyEnabled,"Running locks task options");
         Check(saves>0,"Changes flow through the host save callback");
+        root.Idle=true;
+        var combat = new MaaInterface.MaaInterfaceTask { Entry="Arena", Name="竞技场",
+            Option=[new() { Name="失败自动重试", Index=0 }, new() { Name="战前心法", Index=0 },
+                    new() { Name="战斗录制内容", Index=1 }, new() { Name="挂机模式", Index=0 }] };
+        Set(item,"_interfaceItem",combat);
+        panel.Children.Clear(); generator.GenerateCommonPanelContent(panel,item); Draw(window);
+        var sections = panel.Children.OfType<Expander>().ToList();
+        Check(sections.Select(section => section.Name).SequenceEqual(
+            new[] { "TaskExecution", "TaskPreparation", "TaskRecording", "TaskDefeat" }),
+            "Saved retry-first instances display fixed sibling sections");
+        Check(combat.Option.Select(o=>o.Name).SequenceEqual(new[]{"失败自动重试","战前心法","战斗录制内容","挂机模式"}),
+            "Display grouping never reorders persisted identifiers");
+        var preparation = (StackPanel)sections[1].Content!;
+        var mode = preparation.GetVisualDescendants().OfType<ComboBox>().Single();
+        mode.SelectedIndex=1; Draw(window);
+        var slot=preparation.GetVisualDescendants().OfType<ComboBox>().Single(box=>box!=mode);
+        slot.SelectedIndex=1; Draw(window,"battle-preparation-narrow.png");
+        var recordingMode = sections[2].GetVisualDescendants().OfType<ComboBox>().Single();
+        Check(Grid.GetRow(recordingMode) == 1, "The recording prompt and selector do not overlap at 360px");
+        window.Width=540; Draw(window);
+        Check(Grid.GetRow(recordingMode) == 0 && Grid.GetColumn(recordingMode) == 1,
+            "Wider panels restore the inline selector");
+        window.Width=360; Draw(window);
+        Check(combat.Option[1].SubOptions!.Single().Index==1,"Selected second mind method is saved");
+        mode.SelectedIndex=2; Draw(window);
+        Check(preparation.GetVisualDescendants().OfType<ComboBox>().Single(box=>box!=mode).SelectedIndex==1,
+            "Changing timing retains the selected mind method");
+        sections[1].IsExpanded=false;
+        sections[3].IsExpanded=false;
+        Draw(window,"task-options-summary.png");
+        string Summary(Expander e) => ((StackPanel)e.Header!).Children.OfType<TextBlock>().Last().Text ?? "";
+        Check(Summary(sections[1]).Contains("第二心法") && Summary(sections[1]).Contains("进关前")
+            && Summary(sections[3])=="关闭重试", "Collapsed headers show the actual independent settings");
+        sections[0].GetVisualDescendants().OfType<CheckBox>().Single().IsChecked = true;
+        sections[1].IsExpanded=true; Draw(window);
+        Check(mode.IsEffectivelyEnabled && Summary(sections[3]).Contains("不限次"), "AFK only locks retry and count");
+        mode.SelectedIndex=0; Draw(window);
+        Check(preparation.GetVisualDescendants().OfType<ComboBox>().Single()==mode,"Disabled mode hides the target slot");
+        foreach (var name in new[] { "竞技场", "悬赏（守卫宝烛）", "通用脚本播放" })
+        {
+            var example = source.Task!.Single(t => t.Name == name).Clone();
+            example.RepeatCount = 7;
+            foreach (var option in example.Option!)
+            {
+                TaskLoader.SetDefaultOptionValue(source, option);
+                if (option.Name == "刷取次数") option.Data!["刷取次数"] = "7";
+                if (option.Name == "盒子与脚本倍速") option.Index = 1;
+                if (option.Name == "竞技场对手") option.Index = 4;
+            }
+            Set(item, "_interfaceItem", example);
+            panel.Children.Clear(); generator.GenerateCommonPanelContent(panel, item); Draw(window);
+            var headers = panel.Children.OfType<Expander>().ToDictionary(e => e.Name!);
+            foreach (var expander in headers.Values) expander.IsExpanded = false;
+            Draw(window, "summary-" + example.Entry + ".png");
+            var execution = Summary(headers["TaskExecution"]);
+            Check(execution.Contains("2 倍"), "Execution summary includes current speed");
+            if (name == "竞技场") Check(execution.Contains("7 次") && execution.Contains("第 5 位普通对手"), "Arena opponent and count");
+            if (name == "悬赏（守卫宝烛）") Check(Summary(headers["TaskRecording"]) == "录制包含返回地图", "Legacy recording option");
+            if (name == "通用脚本播放") Check(execution.Contains("播放 7 次"), "Playback phrasing");
+        }
+        var adventure = new MaaInterface.MaaInterfaceTask { Entry="生存大冒险_入口", Name="生存大冒险·自动答题",
+            Option=[new() { Name="生存大冒险答题策略", Index=0 }] };
+        Set(item,"_interfaceItem",adventure);
+        panel.Children.Clear();generator.GeneratePanelContent(panel,item); Draw(window);
+        var strategy = panel.GetVisualDescendants().OfType<ComboBox>().Single();
+        Check(strategy.SelectedIndex==0 && strategy.IsEffectivelyEnabled, "Adventure defaults to DP");
+        strategy.SelectedIndex=1; Draw(window,"adventure-strategy.png");
+        Check(adventure.Option[0].Index==1, "Reinforcement learning selection is saved by the host");
+        var hint = panel.GetVisualDescendants().OfType<TextBlock>().Single(t=>t.Name=="AdventureStrategyHint");
+        Check(Grid.GetRow(strategy)==1 && strategy.Bounds.Width>=240 && hint.Text!.Contains("PPO")
+            && hint.Text.Contains("DP") && hint.IsEffectivelyVisible,
+            "Narrow adventure card shows the whole strategy field and an explanation");
+        window.Width=540; Draw(window);
+        Check(Grid.GetRow(strategy)==0 && strategy.SelectedIndex==1, "Wide adventure card preserves selection");
+        window.Width=360; Draw(window);
+        panel.Children.Clear();generator.GenerateCommonPanelContent(panel,item); Draw(window);
+        Check(panel.GetVisualDescendants().OfType<ComboBox>().Single().SelectedIndex==1,
+            "Restoring an instance preserves the actor selection");
         var pureProcessor=Empty<MaaProcessor>();Set(pureProcessor,"_inputOnlyPlayback",true);
         Check(pureProcessor.GetTaskerAsync().GetAwaiter().GetResult()==null,"Pure playback cannot initialize a capture controller");
         pureProcessor.MeasureScreencapPerformanceAsync(CancellationToken.None).GetAwaiter().GetResult();
@@ -121,10 +224,34 @@ internal static class Program
         var failed=new MFATask {Count=3,ContinueOnError=false,MaaAction=()=> {iterations++;return Task.FromResult(MaaFramework.Binding.MaaJobStatus.Failed);} };
         Check(failed.Run(CancellationToken.None).GetAwaiter().GetResult().Status==MFATask.MFATaskStatus.FAILED && iterations==1,
             "A failed playback is not counted or retried as success");
+        VerifyContinuedFailureCount();
         VerifySpeedTaskLifecycle(source,panel,item,generator,window,root);
         VerifyIdleGameMonitoring();
         window.Close();
         Console.WriteLine("PASS actual built task options: one count label, AFK dependencies, saved values, legacy migration; no app/controllers/processes created.");
+    }
+
+    private static void VerifyContinuedFailureCount()
+    {
+        // Supply the host only for the actual iteration callbacks so the test
+        // never starts a timer, initializes telemetry, or writes application logs.
+        var row = Empty<DragItemViewModel>();
+        row.RunId = 43;
+        row.RunState = TaskRunState.Running;
+        var vm = Empty<TaskQueueViewModel>();
+        Set(vm, "_taskRunId", row.RunId);
+        var counts = new List<int>();
+        var task = new MFATask { Count=3, ContinueOnError=true, RunId=row.RunId, SourceItem=row };
+        task.MaaAction = () =>
+        {
+            counts.Add(row.CompletedRunCount);
+            task.OwnerViewModel = counts.Count == 3 ? null : vm;
+            return Task.FromResult(counts.Count == 1
+                ? MaaFramework.Binding.MaaJobStatus.Failed : MaaFramework.Binding.MaaJobStatus.Succeeded);
+        };
+        var result = task.Run(CancellationToken.None).GetAwaiter().GetResult();
+        Check(result.Status == MFATask.MFATaskStatus.FAILED && result.ContinueQueue
+            && counts.SequenceEqual(new[] {0, 0, 1}), "Continue-on-error preserves failure and counts only successful iterations");
     }
 
     private static void VerifyIdleGameMonitoring()
@@ -210,6 +337,88 @@ internal static class Program
         { Directory.CreateDirectory(folder); image.Save(Path.Combine(folder,name)); }
     }
 
+    private static void VerifyRunFeedback()
+    {
+        var owner = Empty<MaaProcessor>();
+        var other = Empty<MaaProcessor>();
+        var item = Empty<DragItemViewModel>();
+        var queue = Empty<TaskQueueViewModel>();
+        Set(queue, "_processorField", owner);
+        Set(owner, "<InstanceId>k__BackingField", FixtureId());
+        Set(owner, "<LogItemViewModels>k__BackingField", Activator.CreateInstance(typeof(MaaProcessor).GetProperty("LogItemViewModels")!.PropertyType));
+        item.OwnerViewModel = queue;
+        item.RunId = 12;
+        item.RunState = TaskRunState.Running;
+        var reporter = new TaskRunReporter(owner, item, 12);
+        string Signal(long job, string stage, string reason = "", string run = "") =>
+            "[task_progress] " + JsonConvert.SerializeObject(new { job, stage, reason, retries = 1, slot = 2, run });
+        using (reporter.Begin(false))
+        {
+            TaskRunReporter.Bind(owner, 78);
+            TaskRunReporter.Consume(owner, Signal(78,"loading"));
+            TaskRunReporter.Consume(other, Signal(78,"playback"));
+            TaskRunReporter.Consume(owner, Signal(77,"playback"));
+            Dispatcher.UIThread.RunJobs();
+            Check(item.Feedback?.Stage=="等待加载", "Stale jobs and parallel processors cannot overwrite the active queue item");
+            var id = Guid.NewGuid().ToString();
+            TaskRunReporter.Consume(owner, Signal(78,"confirmed",run:id));
+            TaskRunReporter.Consume(owner, Signal(78,"confirmed",run:id));
+            Dispatcher.UIThread.RunJobs();
+            Check(item.Feedback?.Confirmed == 1, "Repeated finish notification only advances once");
+            TaskRunReporter.Consume(owner, Signal(78,"confirmed",run:Guid.NewGuid().ToString()));
+            TaskRunReporter.Consume(owner, Signal(78,"confirmed",run:id));
+            Dispatcher.UIThread.RunJobs();
+            Check(item.Feedback?.Confirmed == 2, "Out-of-order A-B-A must not inflate the UI count");
+            TaskRunReporter.UseManagedCounts(owner);
+            TaskRunReporter.Consume(owner, Signal(78,"confirmed",run:Guid.NewGuid().ToString()));
+            TaskRunReporter.Update(owner, state => state with { Phase="restart", Restarts=2 });
+            TaskRunReporter.Consume(owner, Signal(78,"mind"));
+            TaskRunReporter.Consume(owner, Signal(78,"failure","mind_bag_close_failed"));
+            Dispatcher.UIThread.RunJobs();
+            item.RunState = TaskRunState.Failed;
+            var result = item.Feedback!;
+            Check(result.Confirmed==2 && result.Restarts==2 && result.Retries==1 && result.Failed
+                && result.Advice.Contains("第二心法已选中"), "Confirmed count, retry, restart and typed cause");
+            Check(!(result with { Cause=@"账号角色C:\secret\my.json" }).SafeSummary.Contains("secret"),
+                "Unknown worker errors never appear in the copyable summary");
+            Dispatcher.UIThread.RunJobs();
+            Check(result.LogMarker.Length > 0 && result.SafeSummary.Contains(result.LogMarker)
+                && owner.LogItemViewModels.Count(l => l.Content.StartsWith(result.LogMarker, StringComparison.Ordinal)) == 1,
+                "The same sanitized key must identify a single specific failure in the log");
+            var logs = new ItemsControl { ItemsSource = owner.LogItemViewModels };
+            var logWindow = new Window { Width = 340, Height = 140, Content = new ScrollViewer { Content = logs } };
+            logWindow.Show(); Draw(logWindow);
+            var locate = typeof(MFAAvalonia.Views.UserControls.RunFeedbackView).GetMethod("TryLocate", BindingFlags.Static | BindingFlags.NonPublic)!;
+            Check((bool)locate.Invoke(null, [logs, result])!, "Matching marker locates the actual item");
+            owner.LogItemViewModels.Clear(); Draw(logWindow);
+            Check(!(bool)locate.Invoke(null, [logs, result])!, "Retired logs cannot navigate to a newer failure");
+            logWindow.Close();
+            var feedback = new MFAAvalonia.Views.UserControls.RunFeedbackView { DataContext=result };
+            var window = new Window { Width=300,Height=240,Content=feedback };
+            window.Show(); Draw(window, "failed-feedback.png");
+            Check(feedback.IsVisible && feedback.GetVisualDescendants().OfType<Button>().Count(b=>b.IsEffectivelyVisible)==2,
+                "Failure offers the log and safe-copy actions in a narrow row");
+            window.Close();
+            TaskRunReporter.Consume(owner, Signal(78,"loading"));
+            item.RunId=13; item.RunState=TaskRunState.Queued;
+            Dispatcher.UIThread.RunJobs();
+            Check(item.Feedback==null,"Late callback cannot restore a previous run's feedback");
+        }
+        TaskRunReporter.Consume(owner, Signal(78,"failure","blocked_dialog"));
+        Dispatcher.UIThread.RunJobs();
+        Check(item.Feedback==null,"Finished worker cannot publish after cleanup");
+        item.RunState = TaskRunState.Running;
+        using (new TaskRunReporter(owner, item, 13).Begin(true))
+        {
+            Dispatcher.UIThread.RunJobs();
+            item.CompletedRunCount = 2;
+            Check(item.Feedback?.Progress.Contains("已播放 2 次") == true && !item.Feedback.Progress.Contains("已确认"),
+                "Input-only progress counts completed plays, not game wins");
+        }
+        Check(!TaskRunReporter.Failure(owner, "private_path").Contains("private_path"),
+            "A detached worker cannot put a raw error into the failure explanation");
+    }
+
     private static void VerifyManualTaskLoading(MaaInterface source)
     {
         var config = Empty<InstanceConfiguration>();
@@ -259,4 +468,4 @@ internal static class Program
         Console.WriteLine("PASS actual task loader: legacy auto-add, manual-only fresh queues, explicit additions and deleted-task history.");
     }
 }
-internal sealed class TestApp : Application { public override void Initialize() => Styles.Add(new FluentTheme()); }
+internal sealed class TestApp : Application { public override void Initialize() { Styles.Add(new FluentTheme()); Styles.Add(new SukiUI.SukiTheme()); } }

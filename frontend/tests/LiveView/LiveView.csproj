@@ -7,5 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../ScriptStudio/Services/LiveViewFrameGate.cs" Link="LiveViewFrameGate.cs" />
+    <Compile Include="../../ScriptStudio/Services/LiveViewPixels.cs" Link="LiveViewPixels.cs" />
   </ItemGroup>
 </Project>

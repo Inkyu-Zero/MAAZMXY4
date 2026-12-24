@@ -104,6 +104,102 @@ class ServiceTests(unittest.TestCase):
     def load(self, file="原脚本.json"):
         return self.service.dispatch("load", dict(file=file))
 
+    def test_library_size_uses_open_handle_and_rejects_racing_resize(self):
+        import os
+        from types import SimpleNamespace
+        size = self.file.stat().st_size
+        self.assertEqual(bridge.read_limited(self.file, size, "too large"), self.original)
+        with self.assertRaisesRegex(ValueError, "too large"):
+            bridge.read_limited(self.file, size - 1, "too large")
+        for changed in (size - 1, size + 1):
+            with patch.object(os, "fstat", return_value=SimpleNamespace(st_size=changed)):
+                with self.assertRaisesRegex(ValueError, "读取期间发生变化"):
+                    bridge.read_limited(self.file, size + 2, "too large")
+
+    def test_library_summary_cache_is_bounded_and_does_not_authorize_edits(self):
+        for n in range(6):
+            self.write(self.recordings / f"extra{n}.json", legacy(f"extra{n}"))
+        with patch.object(bridge, "METADATA_ENTRIES", 3):
+            self.assertEqual(len(self.service.list()["items"]), 7)
+            self.assertLessEqual(len(self.service._metadata), 3)
+        self.load()
+        self.service.list()
+        self.edit_key()
+        self.write(self.file, legacy("并发修改"))
+        with self.assertRaisesRegex(ValueError, "修改"):
+            self.service.dispatch("save", dict(view="editor"))
+        self.assertTrue(self.service.dirty)
+
+    def test_library_cache_checks_bytes_and_never_reuses_mutated_rows(self):
+        import os
+        with patch.object(bridge.RecordingDocument, "from_dict", wraps=bridge.RecordingDocument.from_dict) as parse:
+            first = self.service.list()["items"][0]
+            revision = first["revision"]
+            first["name"] = "mutated"
+            second = self.service.list()["items"][0]
+            self.assertEqual(second["name"], "原脚本")
+            self.assertEqual(parse.call_count, 1)
+            stamp = self.file.stat()
+            self.write(self.file, legacy("新脚本"))
+            self.assertEqual(stamp.st_size, self.file.stat().st_size)
+            os.utime(self.file, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+            changed = self.service.list()["items"][0]
+            self.assertNotEqual(changed["revision"], revision)
+            self.assertEqual(changed["name"], "新脚本")
+            self.assertEqual(parse.call_count, 2)
+            self.file.write_bytes(b"{")
+            self.assertFalse(self.service.list()["items"][0]["can_bind"])
+            self.file.unlink()
+            self.assertFalse(self.service.list()["items"])
+            self.assertEqual(len(self.service._metadata), 0)
+
+    def test_library_editor_projection_is_opt_in_and_uses_current_bindings(self):
+        task = dict(id="test", name="任务名", entry="Test", label="标题", groups=["主线"], modes=["replace"],
+                    binding=None, profile={"private": "unneeded in chooser"}, management_profile={"a": 1})
+        with patch.object(bridge, "task_catalog", side_effect=lambda *a, **kw: [deepcopy(task)]):
+            full = self.service.dispatch("list")
+            compact = self.service.dispatch("list", {"view": "editor"})
+            self.assertEqual(full["items"], compact["items"])
+            self.assertNotIn("profile", compact["tasks"][0])
+            self.assertNotIn("management_profile", compact["tasks"][0])
+            self.assertEqual(self.service.dispatch("list")["tasks"], full["tasks"])
+            self.assertEqual(compact["tasks"][0]["entry"], "Test")
+
+    def test_library_editor_snapshot_and_save_summary_match_full_contract(self):
+        loaded = self.service.dispatch("load", {"file": self.file.name, "view": "editor"})
+        self.assertNotIn("events", loaded)
+        self.assertEqual(loaded["operations"], self.service.snapshot()["operations"])
+        self.assertIn("events", self.service.snapshot())
+        moved = self.service.dispatch("move_many", dict(ids=[loaded["operations"][0]["id"]], delta_ms=10, view="editor"))
+        self.assertNotIn("events", moved)
+        self.assertEqual(moved["operations"], self.service.snapshot()["operations"])
+        response = self.service.dispatch("save", {"view": "editor"})
+        item = self.service.dispatch("list")["items"][0]
+        for key in ("name", "file", "duration_ms", "revision", "event_count", "can_bind", "error", "description"):
+            self.assertEqual(response["saved_item"][key], item[key])
+        self.assertIn("events", self.service.dispatch("undo"))
+
+    def test_library_save_does_not_resurrect_or_overwrite_late_edit(self):
+        self.load()
+        self.edit_key()
+        self.file.unlink()
+        with self.assertRaises((OSError, ValueError)):
+            self.service.dispatch("save")
+        self.assertFalse(self.file.exists())
+        self.assertTrue(self.service.dirty)
+        self.file.write_bytes(self.original)
+        real_sync = bridge.os.fsync
+
+        def race(fd):
+            real_sync(fd)
+            self.write(self.file, legacy("另一份修改"))
+
+        with patch.object(bridge.os, "fsync", side_effect=race):
+            with self.assertRaises((OSError, ValueError)):
+                self.service.dispatch("save")
+        self.assertEqual(bridge.read_json(self.file)[0]["name"], "另一份修改")
+        self.assertTrue(self.service.dirty)
+
     def test_duration_edit_undo_redo_and_save_preserve_events(self):
         self.load()
         self.service.dispatch('set_duration', {'duration_ms': 400})

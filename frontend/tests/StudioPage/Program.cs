@@ -17,7 +17,7 @@ using MFAAvalonia.ViewModels.Pages;
 using MFAAvalonia.Views.Pages;
 using MFAAvalonia.Controls;
 
-internal static class Program
+internal static partial class Program
 {
     [STAThread]
     public static int Main()
@@ -25,13 +25,13 @@ internal static class Program
         AppBuilder.Configure<TestApplication>().UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
         var failed = 0;
         var tests = new Action[] { FirstOpenDuringTask, RefreshAndMutationGuard, RetryFailedInitialization, RecordingUsesCurrentTaskController, NoImplicitRecordingTarget, RenameCancelCollisionAndSave, RenameOtherFileKeepsEditorState, DurationTextApplies, DurationTextSavesWithoutExtraApply, TimelineBoxSelectMoveAndCancel, TimelineDocumentChangeCancelsGesture, EditorBatchRequestsAndTaskGuard, DiscardRecordingStatesAndRestart, DiscardStoppedDraftAndProtectSavedScript, DiscardFailureCanRetry, DiscardIgnoresLateStatusAndSaveRequest, TerminalPollLocksUntilDraftIsReady, RecordingActionLayout, RecordingDiscardClickModes, RecordingDoubleClickCancellationAndRetry };
-        tests=tests.Concat([TimelineClipboardShortcuts, DialogThemeAndDismissal, FolderListDragAndDelete, FolderCreateAndRename, GuideTargetsAndDirtyReplay, LibraryRowDragHitRegion, FolderDragPreviewAndCancellation]).ToArray();
+        tests=tests.Concat([EditorStateSeparateFiles, EditorStatePendingDuration, EditorStateBusySave, EditorStateBatchNotification, EditorStateSavedRowAndFallback, BindingNamesAndStatus, TimelineIndexLarge, LibraryLargeSearch, BindingFilteredModes, TimelineClipboardShortcuts, DialogThemeAndDismissal, FolderListDragAndDelete, FolderCreateAndRename, GuideTargetsAndDirtyReplay, LibraryRowDragHitRegion, FolderDragPreviewAndCancellation]).ToArray();
         if (Environment.GetEnvironmentVariable("STUDIO_TEST_FILTER") is { } filter)
             tests = tests.Where(test => test.Method.Name.Contains(filter, StringComparison.Ordinal)).ToArray();
         foreach (var test in tests)
         {
             try { test(); Console.WriteLine("PASS " + test.Method.Name); }
-            catch (Exception error) { failed++; Console.WriteLine("FAIL " + test.Method.Name + ": " + error.Message); }
+            catch (Exception error) { failed++; Console.WriteLine("FAIL " + test.Method.Name + ": " + error); }
         }
         Console.WriteLine($"{tests.Length-failed}/{tests.Length} page regression checks passed; no real processes, hooks, or game input were used.");
         return failed == 0 ? 0 : 1;
@@ -48,6 +48,41 @@ internal static class Program
         if (filename != null && Environment.GetEnvironmentVariable("STUDIO_RENDER_DIR") is { } folder)
         { Directory.CreateDirectory(folder); image.Save(Path.Combine(folder, filename)); }
     }
+    private static void TimelineIndexLarge()
+    {
+        var ops = Enumerable.Range(0,10000).Select(i=>Operation(i.ToString(), 65 + i%5,
+            i * 100, i==0 ? 850000 : i%2*48)).ToList();
+        (ops[10], ops[6172])=(ops[6172], ops[10]);
+        var index = new TimelineIndex();
+        index.Build(ops);
+        foreach (int offset in new[] { 0, 1000, -5000 })
+        {
+            var actual = index.Query(612300, 618700, offset, "2").ToArray();
+            bool Intersects(StudioOperation o, int d) => o.Start+d <= 618700 && o.Start+o.Duration+d >= 612300;
+            var expected = ops.Select((o,i)=>(o,i)).Where(x=>x.o.Id=="2"||Intersects(x.o,0)||Intersects(x.o,offset)).Select(x=>x.i);
+            Check(actual.SequenceEqual(expected), "Unsorted events, long holds, drag and resize match full scan in document order");
+        }
+        var timeline = new ScriptTimeline();
+        var scroll = new ScrollViewer { Content=timeline, HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Auto };
+        var window = new Window { Content=scroll, Width=960, Height=320 };
+        window.Show();
+        try
+        {
+            timeline.Update(ops,1000000); timeline.Fit(960); timeline.Zoom(200);
+            timeline.SetSelection(["0","6172"]);
+            Draw(window);
+            scroll.Offset = new Vector(101500,0); timeline.InvalidateVisual(); Draw(window,"timeline-10000.png");
+            var hits = Field<List<(Rect Bounds,StudioOperation Operation)>>(timeline,"_hits");
+            Check(hits.Count > 1 && hits.Count < 100 && hits[0].Operation.Id=="0",
+                "The long hold crossing the left edge is present alongside visible events only");
+            var instant=hits.First(x=>x.Operation.Duration==0 && x.Bounds.Width==12);
+            Check(instant.Bounds.Width==12, "Instant events retain the minimum pointer target");
+            timeline.Update([],0); Draw(window);
+            Check(hits.Count==0 && timeline.SelectedIds.Count==0,"Undo invalidates all previous hit targets");
+        }
+        finally { window.Close(); }
+    }
+
     private static void TimelineBoxSelectMoveAndCancel()
     {
         var timeline = new ScriptTimeline();
@@ -572,6 +607,84 @@ internal static class Program
     private static Task InvokeView(ScriptStudioView view, string name, params object?[] args) =>
         (Task)typeof(ScriptStudioView).GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(view, args)!;
 
+    private static void LibraryLargeSearch()
+    {
+        var (window, view, model) = Open(false);
+        try
+        {
+            var items = new JsonArray(); var groups = new JsonArray();
+            for (int n=0; n<100; n++)
+                groups.Add(new JsonObject { ["name"]="组"+n, ["id"]="g"+n, ["count"]=10 });
+            for (int n=0; n<1000; n++)
+                items.Add(new JsonObject { ["name"]="冒险"+n, ["file"]=$"demo{n}.json", ["folder_id"]="g"+n/10 });
+            var data = new JsonObject { ["folders"]=groups, ["items"]=items };
+            model.Client.Handler = (method, _) => method=="list" ? Task.FromResult<JsonNode>(data) : null;
+            InvokeView(view,"RefreshLibraryAsync").GetAwaiter().GetResult(); Draw(window);
+            var library = Field<ListBox>(view,"_library");
+            var editor = Field<ListBox>(view,"_editorLibrary");
+            var picker = Field<ComboBox>(view,"_editorPicker");
+            var earlier = (library.ItemsSource, editor.ItemsSource, picker.ItemsSource);
+            var query = Field<TextBox>(view,"_search");
+            Field<HashSet<string>>(view,"_expandedFolders").Add("g99");
+            query.Focus();
+            foreach (var word in new [] { "冒", "冒险", "冒险9", "冒险99", "冒险999" })
+            { query.Text=word; Dispatcher.UIThread.RunJobs(); }
+            Check(ReferenceEquals(earlier.Item1, library.ItemsSource), "A search burst does not rebuild on every keystroke");
+            // Drive the real dispatcher clock so the Avalonia debounce timer can tick.
+            using (var loop = new CancellationTokenSource(360))
+                Dispatcher.UIThread.MainLoop(loop.Token);
+            Draw(window);
+            Console.WriteLine($"TRACE filter focus={query.IsFocused} rows={library.Items.Count} editor={ReferenceEquals(earlier.Item2,editor.ItemsSource)} picker={ReferenceEquals(earlier.Item3,picker.ItemsSource)}");
+            Check(query.IsFocused && library.Items.Count == 3 && ReferenceEquals(earlier.Item2,editor.ItemsSource)
+                && ReferenceEquals(earlier.Item3,picker.ItemsSource), "Search preserves focus, other lists and picker");
+            Check(Field<HashSet<string>>(view,"_expandedFolders").SetEquals(["g99"]), "Search cannot change persisted expansion");
+            query.Text="冒险7"; Dispatcher.UIThread.RunJobs();
+            window.Content=null; Dispatcher.UIThread.RunJobs();
+            Check(!Field<DispatcherTimer>(view,"_libraryDelay").IsEnabled, "Detached filter cancels delayed work");
+            window.Content=view; Draw(window);
+            Check(library.Items.Count>3 && query.Text=="冒险7", "Reattachment applies the latest query");
+        }
+        finally { Close(window, model); }
+    }
+
+    private static void BindingFilteredModes()
+    {
+        var catalog = new JsonArray();
+        for (int i=0;i<87;i++)
+        {
+            var row = new JsonObject { ["id"]="id"+i, ["label"]="关卡"+i, ["entry"]="Mainline_"+i,
+                ["groups"]=new JsonArray(i<50?"南瞻部洲":"北俱芦洲"), ["modes"]=new JsonArray("pipeline","replace") };
+            if (i<2) row["binding"]=new JsonObject { ["file"]=i==0?"current.json":"previous.json", ["mode"]="replace" };
+            catalog.Add(row);
+        }
+        var picker = new TaskBindingPicker(catalog,"current.json",true,248);
+        var window = new Window { Width=328, Height=544, Content=picker };
+        window.Show(); Draw(window);
+        try
+        {
+            var tasks = Field<ListBox>(picker,"_tasks");
+            Check(tasks.Items.Count==87 && tasks.GetVisualDescendants().OfType<CheckBox>().Count()<40,
+                "Only visible binding choices create controls");
+            var search = Field<TextBox>(picker,"_search");
+            search.Text="关卡1"; Draw(window);
+            var check = tasks.GetVisualDescendants().OfType<CheckBox>().Single(b=>Equals(b.Tag,"id1"));
+            check.IsChecked=true; Draw(window);
+            var filter = Field<ComboBox>(picker,"_filter");
+            filter.SelectedItem="北俱芦洲"; Draw(window);
+            Check(tasks.Items.Count==0 && picker.Choices.Count==2, "Filters retain hidden bindings");
+            search.Text="关卡78"; Draw(window);
+            tasks.GetVisualDescendants().OfType<CheckBox>().Single().IsChecked=true; Draw(window);
+            tasks.GetVisualDescendants().OfType<ComboBox>().Single().SelectedIndex=1; Draw(window);
+            search.Text=""; filter.SelectedIndex=0; Field<CheckBox>(picker,"_bound").IsChecked=true; Draw(window,"binding-summary.png");
+            var saved=picker.Choices.Serialize();
+            Check(saved.Count==3 && saved["id0"]!.GetValue<string>()=="replace"
+                && saved["id1"]!.GetValue<string>()=="pipeline" && saved["id78"]!.GetValue<string>()=="replace"
+                && picker.Choices.Summary().Contains("previous.json") && picker.Choices.Ids.Count==87,
+                "Per-ID modes and replacement summary survive virtualization");
+        }
+        finally { window.Close(); }
+    }
+
     private static void LibraryRowDragHitRegion()
     {
         var (window, view, model) = Open(false);
@@ -798,7 +911,7 @@ internal static class Program
     }
     private static void Close(Window window, ScriptStudioViewModel model)
     {
-        MaaProcessor.Processors.Clear(); model.Capturing = false; ScriptStudioGuard.EndCapture();
+        MaaProcessor.Processors.Clear(); model.EndCapture(model.CaptureOwner);
         model.Apply(new JsonObject { ["empty"] = true }); window.Close(); Dispatcher.UIThread.RunJobs();
     }
     private static void DialogThemeAndDismissal()
@@ -1046,9 +1159,17 @@ namespace MFAAvalonia.Services
     }
     public static class ScriptStudioGuard
     {
-        public static bool Capturing { get; private set; }
-        public static void BeginCapture() { if (Capturing || MaaProcessor.Processors.Any(p=>p.IsTaskRunActive)) throw new InvalidOperationException("Task or capture is active"); Capturing = true; }
-        public static void EndCapture() { Capturing = false; }
+        private static Lease? _owner;
+        public static bool Capturing => _owner != null;
+        private sealed class Lease : IDisposable
+        {
+            public void Dispose() { if (ReferenceEquals(_owner, this)) _owner = null; }
+        }
+        public static IDisposable BeginCapture(ScriptStudioClient owner)
+        {
+            if (Capturing || MaaProcessor.Processors.Any(p=>p.IsTaskRunActive)) throw new InvalidOperationException("Task or capture is active");
+            return _owner = new Lease();
+        }
     }
     public sealed class ScriptStudioClient : IDisposable
     {

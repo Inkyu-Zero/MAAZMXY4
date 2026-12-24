@@ -5,9 +5,18 @@
   2. 按键：win32api.keybd_event 是全局键、窗口不在前台就打空 → 换成 PostMessage
 另外在 get_next_direction / get_shot_place_direction 外面包了一层打印（只打印，不改返回值）。
 """
+import os
 import sys
 import time
 
+import site
+from pathlib import Path
+
+site.addsitedir(str(Path(sys.executable).parent / "voyage-site"))
+import win32gui
+import win32process
+
+HWND, PID = map(int, sys.argv[1:])
 sys.argv = [sys.argv[0]]
 
 import cv2
@@ -19,33 +28,22 @@ from zmxy4_treasure_hunt.voyage.core import action_manager as AM
 from zmxy4_treasure_hunt.voyage import env as EV
 from zmxy4_treasure_hunt.voyage.env import Voyager, auto_loop
 
-def _pick_game_window():
-    """挑出真正的游戏窗口。
-
-    关键字「造梦」会连资源管理器一起命中（文件夹名就叫 MAA造梦西游4-release），
-    而被最小化的窗口客户区是 0x0，后面 cv2.resize 会直接断言失败、任务「瞬间结束」。
-    所以按「标题像游戏 > 面积大 > 坐标正常」挑一个，并且把候选打出来便于排查。
-    """
-    cands = R.list_windows("造梦")
-    good = []
-    for hwnd, title, box in cands:
-        w, h = box[2] - box[0], box[3] - box[1]
-        if w < 200 or h < 150 or box[0] < -5000 or box[1] < -5000:
-            continue
-        if ("资源管理器" in title) or ("Explorer" in title):
-            continue
-        score = 2 if "造梦盒子" in title else 1
-        good.append((score, w * h, hwnd, title, box))
-    if not good:
-        raise SystemExit(
-            "没找到游戏窗口。标题含「造梦」的可见窗口：%s"
-            % [(t, b) for _, t, b in cands]
-        )
-    good.sort(key=lambda x: (x[0], x[1]), reverse=True)
-    return good[0][2], good[0][3], good[0][4]
+def _bound_window():
+    if not HWND or not PID or win32process.GetWindowThreadProcessId(HWND)[1] != PID:
+        raise RuntimeError("已绑定的造梦盒子窗口已关闭或变更。")
+    return HWND
 
 
-HWND, TITLE, BOX = _pick_game_window()
+def _post(msg, key, flags):
+    _frame_cache["room"] = None
+    return win32gui.PostMessage(_bound_window(), msg, key, flags)
+
+
+TITLE = win32gui.GetWindowText(_bound_window())
+left, top, right, bottom = win32gui.GetClientRect(HWND)
+if right - left < 200 or bottom - top < 150 or win32gui.IsIconic(HWND):
+    raise SystemExit("已绑定窗口已最小化或客户区过小，请还原造梦盒子窗口。")
+BOX = (*win32gui.ClientToScreen(HWND, (left, top)), *win32gui.ClientToScreen(HWND, (right, bottom)))
 _HWND_CACHE = {"hwnd": HWND}
 W, H = BOX[2] - BOX[0], BOX[3] - BOX[1]
 
@@ -56,7 +54,8 @@ W, H = BOX[2] - BOX[0], BOX[3] - BOX[1]
 _MAP_L, _MAP_R, _MAP_U, _MAP_D = 0.066, 0.95, 0.105, 0.88
 
 
-_frame_cache = {"bgr": None, "t": 0.0}
+_frame_cache = {"bgr": None, "room": None}
+_DUMP_ROOMS = os.environ.get("MAAZMXY4_VOYAGE_ROOM_IMAGES") == "1"
 
 
 _PROF = {"cap": 0.0, "det": 0.0, "upd": 0.0, "dec": 0.0, "n": 0, "gwu": 0.0, "vp": 0.0}
@@ -81,12 +80,12 @@ import zm_grab as _zg
 
 def _capture(box=None):
     _t0 = time.perf_counter()
-    img = _zg.grab(HWND, W, H)
+    img = _zg.grab(_bound_window(), W, H)
     _PROF["cap"] += time.perf_counter() - _t0
     # 顺手缓存一帧 BGR：门检测和白块同步都从这里拿，
     # 别再自己截图 —— 一次 PrintWindow 要 40~500ms，多截一次就把主循环拖死。
     _frame_cache["bgr"] = img
-    _frame_cache["t"] = time.time()
+    _frame_cache["room"] = img  # 只在本次 GameWindow.update 内有效
     return cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
 
 
@@ -94,20 +93,17 @@ GW.GameWindow.capture_screen = lambda self, box=None: _capture(box)
 
 # 按键同理：win32api.keybd_event 是全局键，窗口不在前台就全打在别的窗口上。
 # 换成 PostMessage 直接投给游戏窗口。
-import ctypes as _ct
 
 import win32api
 import win32con
 
-_u32 = _ct.windll.user32
-_orig_keybd = win32api.keybd_event
 
 
 def _keybd(vk, bscan=0, dwflags=0, extra=0):
     if dwflags & win32con.KEYEVENTF_KEYUP:
-        _u32.PostMessageW(HWND, 0x101, vk, 0)     # WM_KEYUP
+        _post(0x101, vk, 0)     # WM_KEYUP
     else:
-        _u32.PostMessageW(HWND, 0x100, vk, 0)     # WM_KEYDOWN
+        _post(0x100, vk, 0)     # WM_KEYDOWN
 
 
 win32api.keybd_event = _keybd
@@ -116,7 +112,7 @@ win32api.keybd_event = _keybd
 def _clear_keys():
     """把 WASD+J 全部松一遍（清掉上一次被 kill 时残留的按住状态）。"""
     for ch in ("W", "A", "S", "D", "J"):
-        _u32.PostMessageW(HWND, 0x101, ord(ch), 0)
+        _post(0x101, ord(ch), 0)
 
 
 def in_voyage(image) -> bool:
@@ -133,7 +129,7 @@ def in_voyage(image) -> bool:
 
 def _grab_bgr():
     # 只用 FramePool（用户要求，不要 PrintWindow）
-    return _zg.grab(HWND, W, H)
+    return _zg.grab(_bound_window(), W, H)
 
 
 _DET = R.OnnxDetector("weights/best.onnx")
@@ -1245,7 +1241,9 @@ def _verify_map_index(v, tag="", img=None, level=None):
     if lvl > 3:
         return
     try:
-        grid = _rock_grid(img if img is not None else _grab_bgr())
+        if img is None:
+            img = _grab_bgr()
+        grid = _rock_grid(img)
     except Exception as exc:
         print("[地图] 房间校验取帧失败 %s" % exc, flush=True)
         return
@@ -1263,7 +1261,7 @@ def _verify_map_index(v, tag="", img=None, level=None):
     _tie = [k for s, k in scores if s >= best_iou - 0.02]
     if len(_tie) > 1:
         try:
-            _g2 = _MM.read_grid(_grab_bgr())
+            _g2 = _MM.read_grid(img)
         except Exception:
             _g2 = None
         if _g2:
@@ -1620,12 +1618,11 @@ ZMAP.Map.get_shot_place_direction = _shot_logged
 
 # 上一次被 kill 时 KEYUP 可能没发出去，游戏里会残留「一直按着某个方向」。
 # 启动先无条件把所有键松一遍。
-_clear = _ct.windll.user32
 for _ch in ("W", "A", "S", "D", "J"):
-    _clear.PostMessageW(HWND, 0x101, ord(_ch), 0)
-    _clear.PostMessageW(HWND, 0x101, ord(_ch), 0xC0000001)
+    _post(0x101, ord(_ch), 0)
+    _post(0x101, ord(_ch), 0xC0000001)
 print("窗口", TITLE, BOX, flush=True)
-v = Voyager(render_enabled=False)
+v = Voyager(render_enabled=False, capture_enabled=False)
 _VOYAGER_REF[0] = v
 # 传可玩区域当 window_box：仓库内部按这个尺寸把画面映射成 320x200，
 # 传整窗会把边框算进去，玩家坐标系统性偏移。
@@ -1670,12 +1667,23 @@ def _scene_ready(now, why):
         lvl, _ = _SCENE["want"]
         _SCENE["want"] = None
         try:
-            img = _zg.grab(HWND, W, H)
-            cv2.imwrite("debug/real/level_%d.png" % lvl, img)
-            print("[场景] 已存 debug/real/level_%d.png" % lvl, flush=True)
+            _bound_window()
+            img = _frame_cache["room"]
+            if img is None and (_DUMP_ROOMS or not _MM_DECIDED.get("ok")):
+                img = _grab_bgr()
             _verify_map_index(v, "换关", img=img, level=lvl)
         except Exception as exc:
-            print("[场景] 新房间抓帧失败 %s" % exc, flush=True)
+            print("[场景] 新房间核对失败 %s" % exc, flush=True)
+            return
+        if _DUMP_ROOMS and img is not None:
+            try:
+                path = Path("debug/real") / f"level_{lvl}.png"
+                path.parent.mkdir(parents=True, exist_ok=True)
+                ok, png = cv2.imencode(".png", img)
+                if ok:
+                    png.tofile(str(path))
+            except (OSError, cv2.error) as exc:
+                print("[场景] 无法保存诊断图 %s" % exc, flush=True)
 
 
 def _patched_filter_player(self, det):
@@ -1698,9 +1706,11 @@ _orig_gw_update = GW.GameWindow.update
 
 def _timed_gw_update(self):
     _t = time.perf_counter()
+    _frame_cache["room"] = None
     try:
         return _orig_gw_update(self)
     finally:
+        _frame_cache["room"] = None
         _PROF["gwu"] += time.perf_counter() - _t
 
 
@@ -1802,7 +1812,7 @@ while not in_voyage(_probe) and _waited < 12.0:
 if not in_voyage(_probe):
     _clear_keys()
     print("等了 %.0f 秒还没进副本（海面太少），退出" % _waited, flush=True)
-    raise SystemExit(0)
+    raise SystemExit(1)
 print("在副本里（等了 %.1f 秒）" % _waited, flush=True)
 print("在副本里，海面占比 %.2f" % (
     __import__("numpy").mean(
@@ -1846,6 +1856,6 @@ finally:
     # 进程被 kill 时 keybd_event 的 KEYUP 不会发出，游戏里会残留「一直按着某个方向」
     # → 船自己顶着墙跑。这里无条件把 WASD+J 全部松掉。
     for _ch in ("W", "A", "S", "D", "J"):
-        _u32.PostMessageW(HWND, 0x101, ord(_ch), 0)
-        _u32.PostMessageW(HWND, 0x101, ord(_ch), 0xC0000001)
+        _post(0x101, ord(_ch), 0)
+        _post(0x101, ord(_ch), 0xC0000001)
     print("已释放所有按键", flush=True)

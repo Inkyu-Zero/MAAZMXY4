@@ -77,6 +77,29 @@ class TaskCatalogTests(unittest.TestCase):
             fresh=task_catalog(self.root,bindings={})
             self.assertNotEqual(fresh[0]['playback_parameters']['Fight']['file'],'instance.json')
 
+    def test_single_plan_traverses_only_requested_identity_and_preserves_override_order(self):
+        import task_catalog as catalog
+        definitions, graph = catalog._configuration(self.root)
+        definitions['task'][1]['name'] = '挑战甲'
+        definitions['task'][0]['pipeline_override'] = {'Fight': {'action': {'param': {
+            'custom_action_param': {'file': 'first.json', 'extra': [1]}}}}}
+        self.write('config/instances/other.json', dict(TaskItems=[
+            dict(name='挑战甲', entry='A', pipeline_override={'A': {'next': []}})]))
+        fields = {'file': 'current.json', 'flags': [2]}
+        current = {'Fight': {'action': {'param': {'custom_action_param': fields}}}}
+        before = deepcopy((definitions, graph, current))
+        with patch.object(catalog, '_configuration', return_value=(definitions, graph)), \
+                patch.object(catalog, '_reachable', wraps=catalog._reachable) as traverse:
+            result = execution_plan(self.root, '挑战甲', 'A', current)
+            self.assertEqual(traverse.call_count, 1)
+            self.assertEqual(result['playback_parameters']['Fight'], dict(fields, extra=[1]))
+            result['playback_parameters']['Fight']['flags'].append(3)
+            result['playback_parameters']['Fight']['extra'].append(4)
+            self.assertEqual((definitions, graph, current), before)
+            self.assertFalse(execution_plan(self.root, '挑战甲', 'B')['playback_nodes'])
+            self.assertEqual(execution_plan(self.root, '挑战乙', 'A'), {'handled': False})
+            self.assertEqual(traverse.call_count, 2)
+
     def test_saved_custom_tasks_and_imported_definitions_are_discovered(self):
         self.write('interface.json',dict(task=[],import_=[]))
         self.write('interface.json',{'task':[],'import':'extra.json'})

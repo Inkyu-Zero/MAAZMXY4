@@ -13,19 +13,26 @@ public static class ScriptTaskExecution
 {
     public static async Task<MaaJobStatus> RunAsync(MaaProcessor processor, string? name, string? entry, string? overrides,
         Func<string?, string?, CancellationToken, Task<MaaJobStatus>> execute, Action stopOnFailure, CancellationToken token,
-        NativeBoxSpeedSession? speedSession = null)
+        NativeBoxSpeedSession? speedSession = null, bool taskContinuation = false)
     {
         async Task<MaaJobStatus> RunNativeAsync(string? nativeEntry, string? parameters)
         {
             var status = await execute(nativeEntry, parameters, token);
             if (status == MaaJobStatus.Failed && !token.IsCancellationRequested)
-                processor.AddLog($"error: {name ?? nativeEntry ?? "当前任务"}执行失败。请查看上一条节点日志，确认预览中显示的是任务起始界面后重试。{TaskAttempt.ScreenshotHint}");
+                processor.AddLog($"error: {name ?? nativeEntry ?? "当前任务"}执行失败。{TaskRunReporter.Failure(processor)} {TaskAttempt.ScreenshotHint}");
             return status;
         }
         if (string.IsNullOrEmpty(entry) || string.IsNullOrEmpty(name)) return await RunNativeAsync(entry, overrides);
         try
         {
             overrides = TaskScriptPlan.NormalizeRepeatLimits(overrides ?? "{}", entry);
+            var effective = TaskRecoveryPolicy.MergePipelineOverrides(overrides);
+            if (taskContinuation && effective["脚本任务设置"]?["action"]?["param"]?["custom_action_param"] is JsonObject settings
+                && settings["mind_method_mode"]?.GetValue<string>() == "task_start")
+            {
+                settings["mind_method_mode"] = "off";
+                overrides = effective.ToJsonString();
+            }
             JsonObject plan;
             // The returned plan owns managed JSON; its read-only worker has no
             // role during navigation, playback, retry, or recovery.
@@ -34,12 +41,16 @@ public static class ScriptTaskExecution
                 plan = (await library.CallAsync("execution_plan", new JsonObject
                 {
                     ["name"] = name, ["entry"] = entry,
-                    ["overrides"] = TaskRecoveryPolicy.MergePipelineOverrides(overrides),
+                    ["overrides"] = effective,
                     ["report_unbound"] = true
                 }, token)).AsObject();
             }
             token.ThrowIfCancellationRequested();
-            TaskScriptPlan.StopIfUnbound(plan, message => processor.AddLog(message), token);
+            TaskScriptPlan.StopIfUnbound(plan, message =>
+            {
+                TaskRunReporter.Failure(processor, "unbound_script");
+                processor.AddLog(message);
+            }, token);
             if (speedSession != null)
             {
                 var nativeExecute = execute;
@@ -59,7 +70,8 @@ public static class ScriptTaskExecution
                 stopOnFailure();
                 if (plan["binding"]?["mode"]?.GetValue<string>() == "replace")
                     throw new InvalidOperationException("替代答题任务的录制没有结算检查点，不能自动重启。");
-                return await management.RunCompletionOnlyAsync(entry, overrides, execute, token);
+                return await management.RunCompletionOnlyAsync(entry, overrides, execute, token,
+                    plan["management_checkpoint_node"]?.GetValue<string>() ?? entry);
             }
             if (plan["handled"]?.GetValue<bool>() != true) return await RunNativeAsync(entry, overrides);
             stopOnFailure();
@@ -84,6 +96,7 @@ public static class ScriptTaskExecution
         catch (Exception error)
         {
             stopOnFailure();
+            TaskRunReporter.Failure(processor, "configuration_or_recording_error");
             processor.AddLog($"error: 任务脚本未执行。{error.Message} {TaskAttempt.ScreenshotHint}");
             return MaaJobStatus.Failed;
         }

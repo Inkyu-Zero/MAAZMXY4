@@ -12,13 +12,12 @@ MAA 只认像素坐标，所以给「按比例写、按像素跑」加一层编�
 用法：
 
     python tools/refresh_roi.py            # 展开所有 pipeline
-    python tools/refresh_roi.py --check    # 只报告还有多少没展开
+    python tools/refresh_roi.py --check    # 检查源文件展开结果与运行资源是否一致
 """
 from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 from pathlib import Path
 
@@ -70,19 +69,49 @@ def walk(node, width: int, height: int) -> int:
     return 0
 
 
-def pending(node) -> int:
-    """数一下还有多少处百分比没展开。"""
-    if isinstance(node, dict):
-        total = 0
-        for key, value in node.items():
-            if key in ("roi", "target") and isinstance(value, list):
-                if any(isinstance(v, str) and "%" in v for v in value):
-                    total += 1
-            total += pending(value)
-        return total
-    if isinstance(node, list):
-        return sum(pending(item) for item in node)
-    return 0
+def compile_directory(source: Path, destination: Path, check: bool) -> int:
+    """Compare parsed values, preserving hand-formatted runtime files on a no-op."""
+    differences = 0
+    for path in sorted(source.glob("*.json")):
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+        walk(data, BASE_W, BASE_H)
+        output = destination / path.name
+        if output.is_file() and data == json.loads(output.read_text(encoding="utf-8-sig")):
+            continue
+        differences += 1
+        if check:
+            print(f"运行资源与坐标源不一致：{output}")
+        else:
+            output.parent.mkdir(parents=True, exist_ok=True)
+            output.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n",
+                              encoding="utf8", newline="\n")
+    return differences
+
+
+def write_generated_pipeline(path: Path, nodes: dict) -> None:
+    """Keep upstream percentage fields in pipeline_src and emit their runtime pixels."""
+    from copy import deepcopy
+    source = path.parent.parent / "pipeline_src" / path.name
+    if source.is_file():
+        def preserve_units(value, previous):
+            if isinstance(value, dict) and isinstance(previous, dict):
+                for key, item in value.items():
+                    old = previous.get(key)
+                    if (key in ("roi", "target") and isinstance(item, list) and len(item) == 4
+                            and isinstance(old, list) and len(old) == 4):
+                        value[key] = [f"{px * 100 / base:.1f}%"
+                                      if isinstance(unit, str) and PERCENT.match(unit) and isinstance(px, int) else px
+                                      for px, unit, base in zip(item, old, (BASE_W, BASE_H, BASE_W, BASE_H))]
+                    else:
+                        preserve_units(item, old)
+            elif isinstance(value, list) and isinstance(previous, list):
+                for item, old in zip(value, previous):
+                    preserve_units(item, old)
+        nodes = deepcopy(nodes)
+        preserve_units(nodes, json.loads(source.read_bytes()))
+        source.write_text(json.dumps(nodes, ensure_ascii=False, indent=2) + "\n", encoding="utf8", newline="\n")
+        walk(nodes, BASE_W, BASE_H)
+    path.write_text(json.dumps(nodes, ensure_ascii=False, indent=2) + "\n", encoding="utf8", newline="\n")
 
 
 def main() -> int:
@@ -99,37 +128,12 @@ def main() -> int:
               str(root / "assets" / "resource" / "base" / "pipeline"))]
     if parsed.dir:
         pairs = [(d, d) for d in parsed.dir]
-    total_files = total_changed = total_pending = 0
-    for src_dir, out_dir in pairs:
-        path = Path(src_dir)
-        if not path.is_dir():
-            continue
-        Path(out_dir).mkdir(parents=True, exist_ok=True)
-        for file in sorted(path.glob("*.json")):
-            try:
-                data = json.loads(file.read_text(encoding="utf-8"))
-            except Exception as error:
-                print("跳过 %s：%s" % (file.name, error))
-                continue
-            remain = pending(data)
-            if parsed.check:
-                if remain:
-                    print("%s 还有 %d 处百分比" % (file.name, remain))
-                    total_pending += remain
-                continue
-            changed = walk(data, BASE_W, BASE_H)
-            total_files += 1
-            out_file = Path(out_dir) / file.name
-            out_file.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n",
-                                encoding="utf-8", newline="\n")
-            total_changed += changed
-            if changed:
-                print("%s 展开 %d 处" % (file.name, changed))
-
+    differences = sum(compile_directory(Path(src), Path(dest), parsed.check)
+                      for src, dest in pairs)
     if parsed.check:
-        print("未展开合计：%d 处" % total_pending)
-        return 1 if total_pending else 0
-    print("处理 %d 个文件，展开 %d 处" % (total_files, total_changed))
+        print(f"资源差异：{differences} 个文件")
+        return int(differences != 0)
+    print(f"更新了 {differences} 个文件")
     return 0
 
 

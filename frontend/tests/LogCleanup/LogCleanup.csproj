@@ -8,6 +8,7 @@
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.12" />
     <PackageReference Include="Avalonia.Skia" Version="11.3.12" />
     <PackageReference Include="SkiaSharp" Version="3.119.1" />
+    <Compile Include="../../ScriptStudio/Services/LogHistory.cs" Link="LogHistory.cs" />
     <Compile Include="../../ScriptStudio/Services/LogCleanup.cs" Link="LogCleanup.cs" />
     <Compile Include="../../ScriptStudio/Views/UserControls/LogCleanupView.cs" Link="LogCleanupView.cs" />
   </ItemGroup>
