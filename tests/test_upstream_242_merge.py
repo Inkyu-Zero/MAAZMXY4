@@ -26,7 +26,7 @@ class UpstreamMergeTests(unittest.TestCase):
             self.assertIn(name,names)
         interface=json.loads((ROOT/'assets/interface.json').read_bytes())
         entries = [task['entry'] for task in interface['task']]
-        self.assertEqual(len(set(entries)), 87)
+        self.assertEqual(len(set(entries)), 89)
         self.assertEqual(len(entries), len(set(entries)))
         self.assertTrue({'航海寻宝_执行日', '福果来_入口', '扫荡竞技场_入口', '扫荡须弥山_入口',
                          '神秘商店_入口', '斗宠大会_入口', '切换存档_入口'} <= set(entries))
