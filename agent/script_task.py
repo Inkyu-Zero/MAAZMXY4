@@ -315,6 +315,7 @@ def begin_round(context, parameters, state, *, frame=None):
     # 下面的 roi 和录制脚本才不用跟着窗口大小变。
     # 不再改 controller 截图尺寸（会和 MFA 停任务时的配置恢复抢写），
     # 改成按实际帧尺寸重算 pipeline 的 roi，见 adventure.rescale_pipeline。
+    from view_scale import ensure_view_scale
 
     ensure_view_scale(context.tasker.controller, frame=frame)
     frame = capture(context) if frame is None else frame
