@@ -1,0 +1,33 @@
+{
+  "path": "MFAAvalonia/Helper/FileLogExporter.cs",
+  "steps": [
+    {
+      "description": "The task page asks at entry. Other callers and retries must ask before choosing a file.",
+      "find": "                // 获取用户选择的保存路径",
+      "replace": "                var includeDiagnostics = options?.DiagnosticChoice ?? await DiagnosticConsent.AskAsync(message => ToastHelper.Warn(\"导出日志\", message));\n                if (includeDiagnostics == null)\n                    return ExportLogResult.Cancelled;\n\n                // 获取用户选择的保存路径"
+    },
+    {
+      "find": "    public bool IncludeMaaLog { get; init; } = true;",
+      "replace": "    internal bool? DiagnosticChoice { get; init; }\n    public bool IncludeMaaLog { get; init; } = true;"
+    },
+    {
+      "description": "Include the optional summary only in this archive's temporary staging directory.",
+      "find": "                    var allowSplitArchives = saveFile.Path.IsFile;",
+      "replace": "                    var attached = false;\n                    if (OperatingSystem.IsWindows() && includeDiagnostics.Value)\n                    {\n                        attached = await ExportDiagnostics.TryIncludeAsync(includeDiagnostics.Value, tempDir, () => WindowsDiagnostics.Collect(baseDirectory));\n                        if (!attached)\n                            ToastHelper.Warn(\"导出日志\", \"未能附加电脑配置，仍将导出所选日志。\");\n                    }\n\n                    var allowSplitArchives = saveFile.Path.IsFile;"
+    },
+    {
+      "description": "Always put the approved summary in the first volume and confirm where it was written.",
+      "find": "            .OrderBy(file => Path.GetRelativePath(sourceDirectory, file), StringComparer.Ordinal)",
+      "replace": "            .OrderByDescending(file => Path.GetRelativePath(sourceDirectory, file) == Path.Combine(\"diagnostics\", \"system.json\"))\n            .ThenBy(file => Path.GetRelativePath(sourceDirectory, file), StringComparer.Ordinal)"
+    },
+    {
+      "find": "                    ToastHelper.Success(LangKeys.ExportLog.ToLocalization(), LangKeys.ExportLogSuccess.ToLocalization());",
+      "replace": "                    ToastHelper.Success(LangKeys.ExportLog.ToLocalization(), attached\n                        ? (archiveFiles.Count > 1 ? \"已导出，电脑配置在第一分卷的 diagnostics/system.json\" : \"已导出，电脑配置在 diagnostics/system.json\")\n                        : LangKeys.ExportLogSuccess.ToLocalization());"
+    },
+    {
+      "description": "Include the maze action log when custom logs are requested.",
+      "find": "            foreach (var file in GetCustomLogFiles(baseDirectory))\n                candidateFiles.Add(file);",
+      "replace": "            foreach (var file in GetCustomLogFiles(baseDirectory))\n                candidateFiles.Add(file);\n\n            var mazeLog = Path.Combine(debugDir, \"maze\", \"maze.log\");\n            if (File.Exists(mazeLog))\n                candidateFiles.Add(mazeLog);"
+    }
+  ]
+}

@@ -17,7 +17,7 @@ from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'agent'))
 from legacy_script_bindings import plan_legacy_bindings
-from script_library import _bindings_state, publish_new_file
+from script_library import _bindings_state, encode_binding_index, publish_new_file
 from task_catalog import _configuration, custom_parameters, node_links
 from task_instance_migration import migrate_instance, previous_tasks, shared_schemas
 
@@ -418,13 +418,13 @@ def prepare_task_assets(source_root, target_root, task_names=None, update_versio
                 plan_bytes(relative, _encode(updated))
     bindings_path = _safe(target_root, 'recordings/.bindings.json')
     _read(bindings_path, target_inputs)
-    old_bindings, _ = _bindings_state(target_root/'recordings')
+    old_bindings, binding_raw = _bindings_state(target_root/'recordings')
     _old_interface, old_nodes = _configuration(target_root)
     binding_interface = dict(before, task=list(previous.values()))
     bindings, migrated_bindings = plan_legacy_bindings(target_root, binding_interface, tasks, new_nodes,
                                                       prior_instances, old_bindings, old_nodes)
     if bindings != old_bindings:
-        plan_bytes('recordings/.bindings.json', _encode(dict(version=2, tasks=bindings)))
+        plan_bytes('recordings/.bindings.json', encode_binding_index(bindings, binding_raw))
     report = dict(dry_run=True, applied=False, backup=None, updated_instances=updated_instances,
                   migrated_bindings=migrated_bindings,
                   changes=[dict(path=path, operation='create' if old is None else 'update', sha256=_sha(raw))
@@ -432,7 +432,7 @@ def prepare_task_assets(source_root, target_root, task_names=None, update_versio
     return report, plans, source_inputs, target_inputs
 
 
-def sync_task_assets(source_root, target_root, dry_run=True, task_names=None, update_version=False):
+def sync_task_assets(source_root, target_root, dry_run=True, task_names=None, update_version=False, *, no_backup=False):
     target_root = Path(target_root).resolve()
     report, plans, source_inputs, target_inputs = prepare_task_assets(
         source_root, target_root, task_names, update_version)
@@ -449,18 +449,19 @@ def sync_task_assets(source_root, target_root, dry_run=True, task_names=None, up
     try:
         lock_descriptor = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
         _verify_inputs({**source_inputs, **target_inputs})
-        backup_relative = 'backup/task-assets-' + datetime.now().strftime('%Y%m%d-%H%M%S') + '-' + uuid4().hex[:8]
-        backup = _safe(target_root, backup_relative)
-        backup.mkdir(parents=True, exist_ok=False)
-        report['backup'] = backup_relative
-        for relative, (_raw, old) in plans.items():
-            if old is not None:
-                path = _safe(target_root, backup_relative + '/' + relative)
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(old)
-        (backup / 'installation.json').write_bytes(_encode(dict(version=1, files=[
-            dict(path=relative, existed=old is not None, before_sha256=None if old is None else _sha(old), after_sha256=_sha(raw))
-            for relative, (raw, old) in plans.items()])))
+        if not no_backup:
+            backup_relative = 'backup/task-assets-' + datetime.now().strftime('%Y%m%d-%H%M%S') + '-' + uuid4().hex[:8]
+            backup = _safe(target_root, backup_relative)
+            backup.mkdir(parents=True, exist_ok=False)
+            report['backup'] = backup_relative
+            for relative, (_raw, old) in plans.items():
+                if old is not None:
+                    path = _safe(target_root, backup_relative + '/' + relative)
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(old)
+            (backup / 'installation.json').write_bytes(_encode(dict(version=1, files=[
+                dict(path=relative, existed=old is not None, before_sha256=None if old is None else _sha(old), after_sha256=_sha(raw))
+                for relative, (raw, old) in plans.items()])))
         for relative, (raw, old) in plans.items():
             path = _safe(target_root, relative)
             _publish(path, raw, None if old is None else _sha(old))
@@ -478,7 +479,7 @@ def sync_task_assets(source_root, target_root, dry_run=True, task_names=None, up
                 elif path.exists():
                     error.add_note('回滚保留了其它程序的新修改：' + str(path))
             except OSError as rollback_error:
-                error.add_note('未完成回滚，请使用安装备份：' + str(rollback_error))
+                error.add_note('未完成回滚：' + str(rollback_error))
         if report['backup']:
             error.add_note('安装前备份：' + str(target_root / report['backup']))
         raise
@@ -499,11 +500,12 @@ def main():
     parser.add_argument('--source', type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument('--target', type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument('--apply', action='store_true', help='Write the plan after the runtime frontend is closed.')
+    parser.add_argument('--no-backup', action='store_true', help='Skip persistent backups while retaining rollback on write failure.')
     parser.add_argument('--task', action='append', help='Task name; repeat for several tasks. Default: all tasks.')
     parser.add_argument('--update-version', action='store_true', help='Also adopt the source client version during a complete manual upgrade.')
     args = parser.parse_args()
     print(json.dumps(sync_task_assets(args.source, args.target, dry_run=not args.apply, task_names=args.task,
-                                    update_version=args.update_version), ensure_ascii=False, indent=2))
+                                    update_version=args.update_version, no_backup=args.no_backup), ensure_ascii=False, indent=2))
 
 
 if __name__ == '__main__':

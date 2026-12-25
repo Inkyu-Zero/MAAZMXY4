@@ -294,7 +294,8 @@ def client_files(root, frontend, python_runtime, launcher, mouse_guard=None):
                  'docs/zh_cn/2.4.1-rc.1更新说明.md',
                  'docs/zh_cn/2.5.3更新说明.md', 'docs/zh_cn/2.5.4更新说明.md',
                  'docs/zh_cn/2.5.5更新说明.md', 'docs/zh_cn/2.5.9-alpha.1更新说明.md',
-                 'docs/zh_cn/3.0.0更新说明.md', 'docs/zh_cn/3.0.1更新说明.md', 'docs/zh_cn/3.0.2更新说明.md'):
+                 'docs/zh_cn/3.0.0更新说明.md', 'docs/zh_cn/3.0.1更新说明.md', 'docs/zh_cn/3.0.2更新说明.md',
+                 'docs/zh_cn/3.0.3更新说明.md'):
         files.append((root / name, name))
     files = [(source, relative) for source, relative in files
              if not is_local_instructions(Path(relative).name)]

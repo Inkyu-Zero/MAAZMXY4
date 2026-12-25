@@ -13,9 +13,7 @@
                     500
                 ],
                 "green_mask": true,
-                "threshold": [
-                    0.7
-                ]
+                "threshold": 0.7
             }
         },
         "action": {
@@ -24,9 +22,12 @@
         "next": [
             "迷宫寻宝_算路线"
         ],
-        "on_error": [
-            "迷宫寻宝_结束"
-        ]
+        "focus": {
+            "Node.Action.Failed": {
+                "content": "迷宫寻宝未能打开活动，请检查活动入口。",
+                "display": "log"
+            }
+        }
     },
     "迷宫寻宝_入口": {
         "recognition": {
@@ -81,9 +82,7 @@
                     500
                 ],
                 "green_mask": true,
-                "threshold": [
-                    0.7
-                ]
+                "threshold": 0.7
             }
         },
         "action": {
@@ -95,6 +94,24 @@
         "on_error": [
             "迷宫寻宝_入口"
         ]
+    },
+    "迷宫寻宝_获得宝箱": {
+        "recognition": {
+            "type": "OCR",
+            "param": {
+                "expected": ["获得迷宫宝箱"],
+                "roi": [130, 60, 888, 580]
+            }
+        }
+    },
+    "迷宫寻宝_等待恢复": {
+        "recognition": {
+            "type": "OCR",
+            "param": {
+                "expected": ["邪恶缠身", "稍作休息", "继续寻宝"],
+                "roi": [130, 60, 888, 580]
+            }
+        }
     },
     "迷宫寻宝_算路线": {
         "recognition": {
@@ -109,10 +126,13 @@
         "next": [
             "迷宫寻宝_结束"
         ],
-        "on_error": [
-            "迷宫寻宝_结束"
-        ],
-        "timeout": 300000
+        "focus": {
+            "Node.Action.Failed": {
+                "content": "迷宫寻宝未完成，未确认获得宝箱。请检查游戏窗口和弹窗，导出日志时请勾选自定义日志。",
+                "display": "log"
+            }
+        },
+        "timeout": 480000
     },
     "迷宫寻宝_结束": {
         "recognition": {

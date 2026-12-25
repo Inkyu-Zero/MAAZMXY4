@@ -19,7 +19,8 @@ class MaskRestorer:
         if width <= 0 or height <= 0:
             raise ValueError("视区尺寸必须为正数")
         if alpha is None:
-            resource = files("zmxy4_treasure_hunt.maze").joinpath("assets", "edge_mask.png")
+            # The agent imports voyage.zmxy4_treasure_hunt, the CLI uses the top-level package.
+            resource = files(__package__.rsplit(".", 1)[0]).joinpath("assets", "edge_mask.png")
             mask = cv2.imdecode(np.frombuffer(resource.read_bytes(), dtype=np.uint8), cv2.IMREAD_UNCHANGED)
             if mask is None or mask.ndim != 3 or mask.shape[2] != 4:
                 raise ValueError(f"无法读取 RGBA 遮罩素材：{resource}")

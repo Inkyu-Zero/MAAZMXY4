@@ -1,0 +1,18 @@
+{
+  "path": "MFAAvalonia/ViewModels/UsersControls/ExportLogDialogViewModel.cs",
+  "description": "Keep consent local to a single attempt, even if the picker is cancelled or the export fails.",
+  "steps": [
+    {
+      "find": "    private readonly ISukiDialog _dialog;",
+      "replace": "    private readonly ISukiDialog _dialog;\n    internal bool? DiagnosticChoice { get; set; }"
+    },
+    {
+      "find": "            var result = await FileLogExporter.CompressRecentLogs(Instances.StorageProvider, BuildOptions());",
+      "replace": "            var options = BuildOptions();\n            DiagnosticChoice = null;\n            var result = await FileLogExporter.CompressRecentLogs(Instances.StorageProvider, options);"
+    },
+    {
+      "find": "            IncludeMaaLog = IncludeMaaLog,",
+      "replace": "            DiagnosticChoice = this.DiagnosticChoice,\n            IncludeMaaLog = IncludeMaaLog,"
+    }
+  ]
+}

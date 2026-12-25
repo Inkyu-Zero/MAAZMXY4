@@ -61,6 +61,13 @@ def restore_stage_view(context, navigator, target):
             x, y, width, height = guard.box
             cx, cy = int(x + width // 2), int(y + height // 2)
             end_x, end_y = recipe.get('end_x', cx), recipe.get('end_y', cy)
+            # In a 1147 x 720 frame the final two town6 landmarks have
+            # centers at x=796 (client) or x=815 (reference render).
+            # When the map clamps, dragging through y=185 can press S66.
+            # Keep the end below its padded bottom. Reversal still uses
+            # only a fresh, unchanged terrain hit on the next observation.
+            if recipe.get('town') == 'town6' and 768 <= cx <= 848:
+                end_y = max(end_y, 220)
             # An entry window in the middle of a tall map can be unreachable
             # while the map already rests at the far edge the usual gesture
             # approaches. A frame whose terrain guard did not move is that

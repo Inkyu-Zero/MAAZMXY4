@@ -41,6 +41,7 @@ public static class ScriptTaskExecution
                 plan = (await library.CallAsync("execution_plan", new JsonObject
                 {
                     ["name"] = name, ["entry"] = entry,
+                    ["instance_id"] = processor.InstanceId,
                     ["overrides"] = effective,
                     ["report_unbound"] = true
                 }, token)).AsObject();

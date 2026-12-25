@@ -7,12 +7,15 @@ import argparse
 import configparser
 import ctypes
 from ctypes import wintypes
+import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import sys
+from uuid import uuid4
 
-PROGRAM_DIRS = ('agent', 'resource', 'libs', 'runtimes', 'docs', 'update_engine')
+PROGRAM_DIRS = ('agent', 'libs', 'runtimes', 'docs', 'update_engine')
 LEGACY_FILES = ('updater.py', 'MFAUpdater.exe', 'MFAUpdater.dll', 'MFAUpdater.deps.json',
                 'MFAUpdater.runtimeconfig.json', 'version.json')
 
@@ -55,6 +58,50 @@ def personal(name):
             or normalized == 'appsettings.json'
             or normalized.startswith('agent/recordings/')
             or normalized.startswith('resource/') and parts[-1].casefold() == 'mfa_layout.json')
+
+
+def resource_hashes(target):
+    """Old ZIP installs and name-only inventories cannot prove resource ownership."""
+    receipt = safe(target, 'installer-files.json')
+    if not receipt.is_file():
+        return {}
+    try:
+        data = json.loads(receipt.read_text('utf-8-sig'))
+        if (not isinstance(data, dict) or data.get('schema') != 1
+                or not isinstance(data.get('files'), list)
+                or not isinstance(data.get('resource_sha256', {}), dict)):
+            raise ValueError('旧安装清单格式无效')
+        hashes = data.get('resource_sha256', {})
+        return {Path(name): hashes[name] for name in data['files']
+                if isinstance(name, str) and name.startswith('resource/') and name in hashes
+                and '..' not in Path(name).parts and ':' not in name and not personal(name)}
+    except (OSError, ValueError) as error:
+        print(f'保留无法确认归属的旧资源：{type(error).__name__}: {error}', file=sys.stderr)
+        return {}
+
+
+def file_hash(path):
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def plan_resources(source, target, names):
+    previous = resource_hashes(target)
+    incoming = {Path(name) for name in names if name.startswith('resource/') and not personal(name)}
+    retired, backups = {}, {}
+    for relative in previous.keys() | incoming:
+        path = safe(target, relative)
+        if not path.is_file():
+            continue
+        digest = file_hash(path)
+        if relative not in incoming:
+            if digest == previous[relative]:
+                retired[path] = digest
+        elif digest != previous.get(relative) and digest != file_hash(safe(source, relative)):
+            # Inno replaces same-name files itself. Keep local edits and unverified
+            # legacy versions outside the active Pipeline search path before that.
+            backups[relative] = digest
+    return retired, backups
 
 
 def ensure_idle(root):
@@ -112,9 +159,11 @@ def prepare(source, target, output):
     names = json.loads((source/'installer-files.json').read_text('utf8'))['files']
     # Preflight every destination, including children in non-empty new folders.
     for name in names: safe(target, name)
-    removed = []
+    removed, resource_backup = [], None
     if old:
+        retired, backups = plan_resources(source, target, names)
         candidates = {safe(target, name) for name in (*names, *LEGACY_FILES)}
+        candidates.update(retired)
         for folder in PROGRAM_DIRS:
             base = safe(target, folder)
             if base.exists():
@@ -123,9 +172,9 @@ def prepare(source, target, output):
         # Keep identity anchors until Inno replaces them so interrupted installs
         # can still be recognized on retry. Do not touch unknown root files.
         anchors = {'interface.json', 'MFAAvalonia.exe', 'agent/main.py', 'runtimes/python/python.exe'}
-        deleting = sorted((p for p in checked if p.is_file() and
-                           p.relative_to(target).as_posix() not in anchors and
-                           not personal(p.relative_to(target))), key=str)
+        replacing = sorted((p for p in checked if p.is_file() and
+                            p.relative_to(target).as_posix() not in anchors and
+                            not personal(p.relative_to(target))), key=str)
         # Check exclusive access first: loaded executables/DLLs must stop cleanup
         # before any file is removed. No process is terminated by the installer.
         if os.name == 'nt':
@@ -133,13 +182,27 @@ def prepare(source, target, output):
             k.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
                                       wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
             k.CreateFileW.restype = wintypes.HANDLE; k.CloseHandle.argtypes = [wintypes.HANDLE]
-            for path in deleting:
+            for path in replacing:
                 h = k.CreateFileW(str(path), 0x10000 | 0x80000000, 7, None, 3, 0, None)
                 if h == ctypes.c_void_p(-1).value: raise OSError('旧程序文件正在使用或不可替换：' + str(path))
                 k.CloseHandle(h)
-        for path in deleting:
+        if backups:
+            resource_backup = 'backup/installer-resources-' + uuid4().hex
+            safe(target, resource_backup).mkdir(parents=True, exist_ok=False)
+            for relative, digest in backups.items():
+                dest = safe(target, Path(resource_backup)/relative)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(safe(target, relative), dest)
+                if file_hash(dest) != digest:
+                    raise ValueError('资源备份校验失败，未清理旧文件：' + str(relative))
+        for path in replacing:
+            # Preflight incoming resources above, but leave them in place for Inno.
+            if (path.relative_to(target).parts[0].casefold() == 'resource'
+                    and (path not in retired or file_hash(path) != retired[path])):
+                continue
             path.unlink(); removed.append(path.relative_to(target).as_posix())
-    return dict(old_client=old, removed=removed, preserved='personal configuration, recordings and unrelated root files')
+    return dict(old_client=old, removed=removed, resource_backup=resource_backup,
+                preserved='personal configuration, recordings, custom resources and unrelated root files')
 
 
 def main():

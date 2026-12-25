@@ -456,9 +456,13 @@ internal static partial class Program
         var actualRows=((List<DragItemViewModel>,List<DragItemViewModel>))sync.Invoke(actual,actualArgs)!;
         Check(actualRows.Item1.All(row=>row.InterfaceItem?.DefaultAdd!=false),"Real mainline definitions never populate fresh queues");
         var mainline=definitions.Where(task=>task.Entry?.StartsWith("Mainline_")==true).ToList();
-        Check(mainline.Count==65 && mainline.All(task=>task.DefaultAdd==false),"All 65 stages are explicitly add-only");
+        var stages=mainline.Select(task=>task.Entry).Order().ToArray();
+        Check(stages.Length>=66 && stages.SequenceEqual(Enumerable.Range(1,stages.Length).Select(n=>$"Mainline_{n:D3}")),
+            "Mainline includes stage 66 and has no gaps or duplicate entries");
+        Check(mainline.All(task=>task.DefaultAdd==false),"All mainline stages are explicitly add-only");
         using var addDialog=new AddTaskDialogViewModel(null!,definitions.Select(task=>new DragItemViewModel(task.Clone())).ToList(),vm);
-        Check(addDialog.Sources.Count(item=>item.Source?.InterfaceItem?.Entry?.StartsWith("Mainline_")==true)==65,
+        Check(addDialog.Sources.Select(item=>item.Source?.InterfaceItem?.Entry)
+            .Where(entry=>entry?.StartsWith("Mainline_")==true).Order().SequenceEqual(stages),
             "The real + dialog offers every mainline task");
         Check(mainline.SelectMany(task=>task.Group??[]).Distinct().Count()==6,"Mainline tasks use six native map groups");
         var selected=definitions.Where(task=>task.DefaultAdd==false).Select(task=>new DragItemViewModel(task.Clone()){OwnerViewModel=vm}).ToList();

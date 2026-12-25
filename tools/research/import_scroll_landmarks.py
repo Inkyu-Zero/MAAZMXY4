@@ -116,7 +116,7 @@ def generate(source,root=ROOT):
         # Include complete 720-scaled patches: x=750 + width=75 reaches
         # 1007 px in town6, and y=420 + height=65 reaches 592 px in town5.
         # The previous right/bottom bounds clipped these visible landmarks.
-        roi=[500,140,500,460] if axis=='x' else [159,350,880,225]
+        roi=[500,140,500,460] if axis=='x' else [159,290,880,285]
         anchor_node='GameManagement_'+town+'_Terrain'
         nodes[anchor_node]=dict(recognition=dict(type='TemplateMatch',param=dict(template=anchors,roi=roi,threshold=.83)),action=dict(type='DoNothing'),next=[])
         drag_node='GameManagement_'+town+'_Drag'

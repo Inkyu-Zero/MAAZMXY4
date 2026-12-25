@@ -6931,7 +6931,7 @@
                 "template": "navigation/scroll/town6-23.png",
                 "threshold": 0.83,
                 "roi": [
-                  543,
+                  883,
                   120,
                   156,
                   480
@@ -7261,7 +7261,7 @@
                 "template": "navigation/scroll/town6-21.png",
                 "threshold": 0.83,
                 "roi": [
-                  688,
+                  883,
                   120,
                   156,
                   480
@@ -7276,7 +7276,7 @@
                 "template": "navigation/scroll/town6-22.png",
                 "threshold": 0.83,
                 "roi": [
-                  590,
+                  883,
                   120,
                   156,
                   480

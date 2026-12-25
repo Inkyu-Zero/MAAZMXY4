@@ -132,6 +132,10 @@
     "frontend/patches/114-instance-management.json",
     "frontend/patches/115-instance-copy-import.json",
     "frontend/patches/116-instance-create.json",
-    "frontend/patches/117-add-task-owner.json"
+    "frontend/patches/117-add-task-owner.json",
+    "frontend/patches/118-export-log-button.json",
+    "frontend/patches/119-export-diagnostic-consent.json",
+    "frontend/patches/120-export-consent-at-entry.json",
+    "frontend/patches/121-export-choice-once.json"
   ]
 }

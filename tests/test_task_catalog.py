@@ -109,6 +109,36 @@ class TaskCatalogTests(unittest.TestCase):
         self.bind('自定义','Custom','replace')
         self.assertTrue(execution_plan(self.root,'自定义','Custom')['handled'])
 
+    def test_bad_instance_does_not_hide_public_or_other_instances_tasks(self):
+        self.write('config/instances/active.json', dict(TaskItems=[dict(name='自定义',entry='Custom')]))
+        bad = self.root/'config/instances/broken.json'
+        bad.write_bytes(b'{"TaskItems":[')
+        self.write('config/instances/wrong.json', dict(TaskItems=None))
+        self.write('config/instances/overlay.json', dict(TaskItems=[
+            dict(name='损坏任务', entry='B', pipeline_override={'B': {'next': [42]}})]))
+        params = dict(name='挑战乙', entry='B', overrides={})
+        with patch.object(Path, 'glob', side_effect=AssertionError('public plans must not scan instances')):
+            self.assertFalse(self.service.dispatch('execution_plan', params)['handled'])
+        with self.assertLogs('task_catalog', level='WARNING'):
+            listing = self.service.dispatch('list', {})
+        self.assertEqual([t['entry'] for t in listing['tasks']], ['A', 'B', 'Custom'])
+        self.assertIn('JSONDecodeError', listing['binding_errors']['instance:broken.json'])
+        self.assertIn('TaskItems', listing['binding_errors']['instance:wrong.json'])
+        self.assertIn('后续节点', listing['binding_errors']['instance:overlay.json'])
+        self.assertEqual(bad.read_bytes(), b'{"TaskItems":[')
+        with self.assertRaisesRegex(ValueError, 'broken.json'):
+            self.service.dispatch('execution_plan', dict(name='自定义', entry='Custom', instance_id='broken'))
+
+    def test_custom_plan_only_uses_current_instance_variant(self):
+        self.write('config/instances/a.json', dict(TaskItems=[dict(name='自定义', entry='Custom',
+            pipeline_override={'Custom': {'next': ['Fight']}})]))
+        self.write('config/instances/b.json', dict(TaskItems=[dict(name='自定义', entry='Custom')]))
+        plan = self.service.dispatch('execution_plan', dict(name='自定义', entry='Custom', instance_id='b'))
+        self.assertEqual(plan['playback_nodes'], [])
+        other = execution_plan(self.root, '自定义', 'Custom', instance_id='a', report_unbound=True)
+        self.assertEqual(other['playback_nodes'], ['Fight'])
+        self.assertEqual(other['stop_reason'], 'unbound_script')
+
     def test_binding_does_not_depend_on_library_editor_session(self):
         self.bind('挑战乙','B','replace')
         query=StudioService(self.root)

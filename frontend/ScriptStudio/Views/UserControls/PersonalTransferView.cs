@@ -29,7 +29,7 @@ public sealed class PersonalTransferView : UserControl
         var panel = new StackPanel { Spacing = 12 };
         panel.Children.Add(new TextBlock { Text = "个人配置与脚本迁移", FontSize = 18, FontWeight = Avalonia.Media.FontWeight.SemiBold });
         panel.Children.Add(new TextBlock { Text = "将已保存的设置、任务次数与勾选、录制脚本、绑定和布局导出为一个 ZIP 备份。升级后，在新助手中导入即可迁移。导出前请先保存脚本并停止任务和录制。", TextWrapping = Avalonia.Media.TextWrapping.Wrap });
-        _actions.Children.Add(new TextBlock { Text = "ZIP 压缩与解压已内置，无需安装或选择任何压缩工具。备份包含个人设置与路径，请妥善保存。", TextWrapping = Avalonia.Media.TextWrapping.Wrap, Opacity = .75 });
+        _actions.Children.Add(new TextBlock { Text = "已内置 ZIP 压缩与解压。已删除脚本的回收副本仅保留在本机。备份包含个人设置与路径，请妥善保存。", TextWrapping = Avalonia.Media.TextWrapping.Wrap, Opacity = .75 });
         var buttons = new WrapPanel { Orientation = Orientation.Horizontal };
         var export = Button("导出 ZIP…", PickExportAsync); export.Name = "TourExportBackup";
         var import = Button("导入 ZIP…", PickImportAsync); import.Name = "TourImportBackup";

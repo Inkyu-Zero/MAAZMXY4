@@ -52,6 +52,8 @@ class InstallerTests(unittest.TestCase):
         for name in personal: self.raw(self.target/name,b'personal sentinel')
         obsolete=['agent/obsolete.py','libs/obsolete.dll','runtimes/old.dll','resource/old.json','updater.py']
         for name in obsolete:self.raw(self.target/name,b'obsolete')
+        self.write(self.target/'installer-files.json', dict(schema=1, files=obsolete,
+            resource_sha256={'resource/old.json': hashlib.sha256(b'obsolete').hexdigest()}))
         # A malformed instance is not a valid fixture for task migration.
         self.write(self.target/'config/custom.json',dict(custom='kept'))
         before={name:(self.target/name).read_bytes() for name in personal}
@@ -62,6 +64,45 @@ class InstallerTests(unittest.TestCase):
         self.assertFalse((self.target/'backup').exists())
         merged=json.loads((self.output/'interface.json').read_bytes())
         self.assertEqual(merged['controller'],self.fixture.before_interface['controller'])
+
+    def test_custom_task_keeps_pipeline_and_image_without_installer_inventory(self):
+        pipeline = 'resource/base/pipeline/custom.json'
+        image = 'resource/base/image/custom/card.png'
+        self.write(self.target/pipeline, {'Other': {'recognition': {'type': 'TemplateMatch',
+            'param': {'template': 'custom/card.png'}}}})
+        self.raw(self.target/image, b'custom image')
+        before = {name: (self.target/name).read_bytes() for name in (pipeline, image)}
+        support.prepare(self.source, self.target, self.output)
+        merged = json.loads((self.output/'interface.json').read_bytes())
+        self.assertIn('Other', [item['entry'] for item in merged['task']])
+        for name, raw in before.items():
+            self.assertEqual((self.target/name).read_bytes(), raw)
+
+    def test_resource_cleanup_preserves_edits_and_backs_up_legacy_collisions(self):
+        edited = 'resource/base/image/my-edit.png'
+        collision = 'resource/base/image/replaced.png'
+        self.raw(self.target/edited, b'user edit')
+        self.raw(self.target/collision, b'legacy')
+        self.raw(self.source/collision, b'new')
+        self.write(self.target/'installer-files.json', dict(schema=1, files=[edited, collision],
+            resource_sha256={edited: hashlib.sha256(b'original').hexdigest()}))
+        self.write(self.source/'installer-files.json', dict(files=[collision]))
+        result = support.prepare(self.source, self.target, self.output)
+        self.assertEqual((self.target/edited).read_bytes(), b'user edit')
+        self.assertEqual((self.target/result['resource_backup']/collision).read_bytes(), b'legacy')
+        self.assertEqual((self.target/collision).read_bytes(), b'legacy')  # Inno replaces it later.
+
+    def test_failed_resource_backup_stops_before_any_cleanup(self):
+        collision = 'resource/base/image/replaced.png'
+        self.raw(self.target/collision, b'user image')
+        self.raw(self.source/collision, b'new')
+        self.raw(self.target/'agent/obsolete.py', b'old')
+        self.write(self.source/'installer-files.json', dict(files=[collision]))
+        with patch.object(support.shutil, 'copyfile', side_effect=lambda src, dest: dest.write_bytes(b'incomplete')):
+            with self.assertRaisesRegex(ValueError, '资源备份校验失败'):
+                support.prepare(self.source, self.target, self.output)
+        self.assertEqual((self.target/collision).read_bytes(), b'user image')
+        self.assertEqual((self.target/'agent/obsolete.py').read_bytes(), b'old')
 
     def test_legacy_script_choice_is_migrated_before_cleanup(self):
         self.fixture.prepare_legacy_recording()
