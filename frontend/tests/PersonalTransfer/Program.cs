@@ -20,6 +20,8 @@ try
     Write(source,"recordings/我的脚本.json","{\"version\":1,\"actions\":[]}");
     Write(source,"recordings/.bindings.json","{\"task\":\"我的脚本.json\"}");
     Write(source,"recordings/.defaults.json","{\"deleted\":[\"old\"]}");
+    Write(source,"recordings/.trash/damaged.json","{\"actions\":[");
+    Write(source,"recordings/.trash/nested/deleted.json","{}");
     Write(source,"appsettings.json","{\"theme\":\"Dark\"}");
     Write(source,"resource/base/mfa_layout.json","{\"width\":123}");
     Write(source,"agent/main.py","private code not exported");Write(source,"logs/private.json","{}");Write(source,"interface.json","{\"version\":\"2.4.2\"}");
@@ -27,6 +29,12 @@ try
     if(args.Length==1)File.Copy(archive,Path.GetFullPath(args[0]),true);
     Check(File.ReadAllBytes(archive).Take(4).SequenceEqual(new byte[]{80,75,3,4}),"real ZIP signature without external tools");
     var import=new PersonalTransfer(target);var preview=import.Inspect(archive);Check(preview.Files==6,"allowlist includes bindings/defaults/layout; excludes runtime/logs");
+    using(var zip=ZipFile.OpenRead(archive))
+        Check(!zip.Entries.Any(e=>e.FullName.StartsWith("recordings/.trash/")),"deleted scripts stay local");
+    Check(File.ReadAllText(Path.Combine(source,"recordings/.trash/damaged.json"))=="{\"actions\":[","damaged recovery copy untouched");
+    Write(source,"recordings/active.json","{");
+    await Reject(()=>export.ExportAsync(Path.Combine(temp,"bad-active.zip")),"invalid live recording still blocks backup");
+    File.Delete(Path.Combine(source,"recordings/active.json"));
     Write(target,"config/instances/default.json","{\"count\":3}");Write(target,"recordings/unrelated.json","{}");
     import.Stage(archive,PersonalTransfer.ArchiveHash(archive));Check(File.ReadAllText(Path.Combine(target,"config/instances/default.json")).Contains('3'),"staging does not overwrite live settings");
     import.ApplyPending();Check(!import.HasPending,"startup consumes staged import");

@@ -21,6 +21,13 @@ OLD_ENTRY = 'OldEntry'
 PIPELINE_FILE = 'test.json'
 
 class TaskAssetSyncTests(unittest.TestCase):
+    def test_no_backup_applies_changes_without_leaving_a_copy(self):
+        report = sync.sync_task_assets(self.source, self.target, dry_run=False, no_backup=True)
+        self.assertTrue(report['applied'] and report['changes'])
+        self.assertIsNone(report['backup'])
+        self.assertFalse((self.target / 'backup').exists())
+        self.assertEqual(sync.sync_task_assets(self.source, self.target)['changes'], [])
+
     def test_native_recognition_defaults_travel_with_task_resources(self):
         defaults=dict(TemplateMatch=dict(recognition=dict(type='TemplateMatch',param=dict(threshold=.83))))
         self.write(self.source/'assets/resource/base/default_pipeline.json',defaults)
@@ -104,6 +111,18 @@ class TaskAssetSyncTests(unittest.TestCase):
         instance=self.read(self.target/'config/instances/default.json')['TaskItems'][-1]
         self.assertEqual(instance['repeat_count'],999)
         self.assertTrue(instance['default_check'])
+
+    def test_legacy_binding_migration_preserves_existing_extensions(self):
+        self.prepare_legacy_recording()
+        index = self.target / 'recordings/.bindings.json'
+        existing = dict(file='战斗.json', mode='replace', label='自定义')
+        self.write(index, dict(version=2, notes='保留', tasks={'custom': existing}))
+        result = sync.sync_task_assets(self.source, self.target, dry_run=False)
+        self.assertEqual(len(result['migrated_bindings']), 1)
+        saved = self.read(index)
+        self.assertEqual(saved['notes'], '保留')
+        self.assertEqual(saved['tasks']['custom'], existing)
+        self.assertEqual(len(saved['tasks']), 2)
 
     def test_failed_binding_migration_rolls_back_task_and_instance_changes(self):
         self.prepare_legacy_recording()

@@ -13,6 +13,7 @@ import tempfile
 
 INDEX_FILE = '.bindings.json'
 MAX_INDEX_BYTES = 64 * 1024
+MAX_BINDINGS = 256
 _TASK_ID = re.compile(r'[a-z0-9][a-z0-9_-]{0,63}\Z')
 _RESERVED = {'CON', 'PRN', 'AUX', 'NUL', *(f'COM{i}' for i in range(1, 10)), *(f'LPT{i}' for i in range(1, 10))}
 
@@ -89,7 +90,7 @@ def _bindings_state(directory):
         return {}, None
     value, raw = _read_index(path)
     if (not isinstance(value, dict) or type(value.get('version')) is not int or value['version'] not in (1, 2)
-            or not isinstance(value.get('tasks'), dict) or len(value['tasks']) > 256):
+            or not isinstance(value.get('tasks'), dict) or len(value['tasks']) > MAX_BINDINGS):
         raise ValueError('任务绑定索引格式无效。')
     tasks = {}
     for task_id, binding in value['tasks'].items():
@@ -100,6 +101,23 @@ def _bindings_state(directory):
         library_recording_path(directory, binding.get('file'))
         tasks[task_id] = dict(file=binding['file'], mode=binding['mode'])
     return tasks, raw
+
+
+def encode_binding_index(tasks, original):
+    """Merge edited bindings into the validated index without dropping extension fields."""
+    if len(tasks) > MAX_BINDINGS:
+        raise ValueError(f'任务绑定数量不能超过 {MAX_BINDINGS} 条。')
+    document = json.loads(original.decode('utf-8-sig')) if original is not None else {}
+    previous = document.get('tasks', {})
+    merged = {}
+    for key, binding in tasks.items():
+        old = previous.get(key)
+        merged[key] = {**old, **binding} if isinstance(old, dict) else binding
+    document.update(version=2, tasks=merged)
+    raw = (json.dumps(document, ensure_ascii=False, indent=2, allow_nan=False) + '\n').encode('utf8')
+    if len(raw) > MAX_INDEX_BYTES:
+        raise ValueError(f'任务绑定索引过大，不能超过 {MAX_INDEX_BYTES // 1024} KiB。')
+    return raw
 
 
 def read_task_bindings(directory):
@@ -189,10 +207,11 @@ def bind_task_recording(directory, task_id, filename, *, expected_revision, mode
         path = _index_path(directory)
         if hashlib.sha256(recording.read_bytes()).hexdigest() != expected_revision:
             raise ValueError('文件已被其他程序修改，请重新加载后绑定。')
-        tasks[task_id] = dict(file=filename, mode=mode)
-        raw = (json.dumps(dict(version=2, tasks=tasks), ensure_ascii=False, indent=2) + '\n').encode('utf8')
-        if len(raw) > MAX_INDEX_BYTES:
-            raise ValueError('任务绑定索引过大。')
+        binding = dict(file=filename, mode=mode)
+        if tasks.get(task_id) == binding:
+            return dict(task_id=task_id, **binding)
+        tasks[task_id] = binding
+        raw = encode_binding_index(tasks, original)
         temporary = None
         try:
             with tempfile.NamedTemporaryFile(dir=directory, prefix='.binding-', suffix='.tmp', delete=False) as stream:
@@ -226,7 +245,7 @@ def unbind_task_recording(directory, task_id, *, expected_file):
         if binding['file'] != expected_file:
             raise ValueError('任务绑定已被其他窗口修改，请刷新后再解除。')
         del tasks[task_id]
-        raw = (json.dumps(dict(version=2, tasks=tasks), ensure_ascii=False, indent=2) + '\n').encode('utf8')
+        raw = encode_binding_index(tasks, original)
         path = _index_path(directory)
         with tempfile.NamedTemporaryFile(dir=directory, prefix='.binding-', suffix='.tmp', delete=False) as stream:
             temporary = Path(stream.name)

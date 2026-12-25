@@ -2,6 +2,7 @@
 from copy import deepcopy
 import hashlib
 import json
+import logging
 from pathlib import Path
 import re
 
@@ -157,14 +158,41 @@ def custom_parameters(node):
     return value if isinstance(value, dict) else {}
 
 
-def task_catalog(root, bindings=None, *, overrides=None, selected=None):
+def task_catalog(root, bindings=None, *, overrides=None, selected=None, instance_id=None, diagnostics=None):
     root = Path(root).resolve()
     interface, nodes = _configuration(root)
-    definitions = list(interface.get('task', []))
-    for source in sorted((root / 'config/instances').glob('*.json')):
-        definitions += read_document(source).get('TaskItems', [])
     if bindings is None: bindings = read_binding_records(root / 'recordings')
-    tasks, seen = [], {}
+    seen = {}
+    _add_tasks(seen, interface.get('task', []), nodes, bindings, overrides, selected)
+    # The host already supplied this run's effective overrides for public tasks.
+    if selected is not None and seen:
+        return list(seen.values())
+
+    # Keep both decoding and traversal of instance-specific overlays isolated.
+    first_error = None
+    for source in sorted((root / 'config/instances').glob('*.json')):
+        if instance_id is not None and source.stem.casefold() != instance_id.casefold():
+            continue
+        try:
+            rows = read_document(source).get('TaskItems', [])
+            if not isinstance(rows, list):
+                raise ValueError('TaskItems 必须是列表。')
+            _add_tasks(seen, rows, nodes, bindings, overrides, selected)
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError) as error:
+            message = f'无法读取实例 {source.name}（{type(error).__name__}）：{error}'
+            if instance_id is not None:
+                raise ValueError(message) from error
+            if diagnostics is not None:
+                diagnostics['instance:' + source.name] = message
+            first_error = first_error or message
+            logging.getLogger(__name__).warning(message)
+    if selected is not None and not seen and first_error:
+        # A legacy caller could have requested a task from the unreadable file.
+        raise ValueError(first_error)
+    return list(seen.values())
+
+
+def _add_tasks(seen, definitions, nodes, bindings, overrides, selected):
     for definition in definitions:
         if not isinstance(definition, dict): continue
         name, entry = definition.get('name'), definition.get('entry')
@@ -175,7 +203,9 @@ def task_catalog(root, bindings=None, *, overrides=None, selected=None):
         # until an actual overlay is present; returned mutable data is copied
         # below. Large add-only catalogs must not clone the whole graph twice
         # for every task, and this keeps no cache across configuration reads.
-        local_override = definition.get('pipeline_override', {}) or {}
+        local_override = definition.get('pipeline_override')
+        if local_override is not None and not isinstance(local_override, dict):
+            raise ValueError('pipeline_override 必须是对象。')
         graph = _overlay_graph(nodes, local_override) if local_override else nodes
         if overrides: graph = _overlay_graph(graph, overrides)
         parameters = custom_parameters(graph.get(entry, {}))
@@ -245,9 +275,7 @@ def task_catalog(root, bindings=None, *, overrides=None, selected=None):
             previous['playback_nodes'] = sorted(set(previous['playback_nodes']) | set(playback))
             if playback: previous['modes'] = ['pipeline', 'replace']
         else:
-            tasks.append(item)
             seen[name, entry] = item
-    return tasks
 
 
 def inspect_saved_recording(root, reference):
@@ -269,10 +297,13 @@ def requires_recording(task):
         for parameters in task.get("playback_parameters", {}).values()))
 
 
-def execution_plan(root, name, entry, overrides=None, *, report_unbound=False):
+def execution_plan(root, name, entry, overrides=None, *, report_unbound=False, instance_id=None):
     if overrides is not None and not isinstance(overrides, dict): raise ValueError('任务覆盖参数必须是对象。')
     if type(report_unbound) is not bool: raise ValueError('未绑定处理标志必须是布尔值。')
-    task = next(iter(task_catalog(root, overrides=overrides or {}, selected=(name, entry))), None)
+    if instance_id is not None and (not isinstance(instance_id, str) or not instance_id.strip()):
+        raise ValueError('实例标识无效。')
+    task = next(iter(task_catalog(root, overrides=overrides or {}, selected=(name, entry),
+                                 instance_id=instance_id)), None)
     if task is None: return dict(handled=False)
     binding = task['binding']
     if not binding and requires_recording(task):

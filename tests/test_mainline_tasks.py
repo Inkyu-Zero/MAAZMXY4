@@ -131,10 +131,23 @@ class MainlineTasksTests(unittest.TestCase):
             self.assertEqual(recipe['end_x'],1000 if left else 20)
             self.assertEqual(recipe['drag_node'],'GameManagement_town5_DragBack' if left else 'GameManagement_town5_Drag')
 
+    def test_moyin_full_landmarks_in_bottom_and_return_views(self):
+        # 1147 x 720 client. TemplateMatch needs the entire patch in its ROI.
+        terrain=read('assets/resource/base/pipeline/game_management_scroll.json')['GameManagement_town6_Terrain']
+        param=terrain['recognition']['param']
+        self.assertIn('navigation/scroll/town6-25.png',param['template'])
+        self.assertGreaterEqual(param['threshold'],0.83)
+        stage=next(s for s in self.stages if s['id']==66)
+        for roi,box in [(param['roi'],(750,313,92,79)),(stage['roi'],(633,439,100,33))]:
+            x,y,w,h=roi
+            left,top,width,height=box
+            self.assertTrue(x<=left and left+width<=x+w and y<=top and top+height<=y+h)
+        self.assertGreaterEqual(stage['roi'][1],255)
+
     def test_moyin_target_window_keeps_the_icon_in_the_middle_band(self):
         stage=next(s for s in self.stages if s['id']==66)
         roi=stage['roi']
-        self.assertEqual(roi,[639,255,136,300])
+        self.assertEqual(roi,[631,255,136,300])
         self.assertEqual(stage['recognition']['param']['roi'],roi)
         # 从底部回拖（约 offset 2366）后图标 f1/f3 预计出现在 y≈336；
         # 从顶部第 5 次手势（约 offset 2216）出现在 y≈486，都须在窗口内。

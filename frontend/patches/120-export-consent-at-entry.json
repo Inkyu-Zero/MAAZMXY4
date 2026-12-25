@@ -1,0 +1,14 @@
+{
+  "path": "MFAAvalonia/ViewModels/Pages/TaskQueueViewModel.cs",
+  "description": "Ask for this export before opening the log selection dialog.",
+  "steps": [
+    {
+      "find": "    private Task Export()\n    {\n        using var _ = BeginUiLogScope(\"ExportLogs\");",
+      "replace": "    private async Task Export()\n    {\n        using var _ = BeginUiLogScope(\"ExportLogs\");"
+    },
+    {
+      "find": "        Instances.DialogManager.CreateDialog()\n            .WithTitle(LangKeys.ExportLog.ToLocalization())\n            .WithViewModel(dialog => new ExportLogDialogViewModel(dialog))\n            .Dismiss().ByClickingBackground()\n            .TryShow();\n\n        return Task.CompletedTask;",
+      "replace": "        var choice = await DiagnosticConsent.AskAsync(message => ToastHelper.Warn(\"导出日志\", message));\n        if (choice == null) return;\n\n        Instances.DialogManager.CreateDialog()\n            .WithTitle(LangKeys.ExportLog.ToLocalization())\n            .WithViewModel(dialog => new ExportLogDialogViewModel(dialog) { DiagnosticChoice = choice })\n            .Dismiss().ByClickingBackground()\n            .TryShow();"
+    }
+  ]
+}

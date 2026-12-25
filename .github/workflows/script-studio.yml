@@ -55,7 +55,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install offline test parser and pixel-buffer dependencies
-        run: python -m pip install beautifulsoup4==4.15.0 requests==2.34.2 numpy==2.2.6
+        run: python -m pip install beautifulsoup4==4.15.0 requests==2.34.2 numpy==2.2.6 opencv-python-headless==4.12.0.88
       - name: Check percentage-coordinate sources against runtime pipelines
         run: python -B tools/refresh_roi.py --check
       - name: Check adventure data, strategy selection and offline PPO inference
@@ -94,6 +94,8 @@ jobs:
       - name: ZIP personal backup, restore and interruption recovery without external tools
         shell: pwsh
         run: dotnet run --project frontend/tests/PersonalTransfer/PersonalTransfer.csproj -c Release
+      - name: Log export consent and diagnostic privacy
+        run: dotnet run --project frontend/tests/ExportDiagnostics/ExportDiagnostics.csproj -c Release
       - name: Build native MFAAvalonia page
         shell: pwsh
         run: ./tools/build_frontend.ps1
@@ -114,6 +116,11 @@ jobs:
           Copy-Item -LiteralPath (Join-Path $guard 'MaaBackgroundMouseGuard.dll'), (Join-Path $guard 'mouse-guard-build.json') -Destination 'dist/script-studio/runtimes/win-x64/native/'
       - name: Install pinned memory-only Maa regression dependencies
         run: python -m pip install maafw==5.12.3 numpy==2.2.6 pillow==12.2.0
+      - name: Maze key release and reward recognition (memory only)
+        env:
+          MAA_AGENT_NATIVE_TESTS: '1'
+          MAAFW_BINARY_PATH: '${{ github.workspace }}/dist/script-studio/runtimes/win-x64/native'
+        run: python -B -m unittest discover -s tests -p "test_maze_transport.py" -v
       - name: Shared Wushuang entry, plain maps and revival layouts (memory only)
         env:
           NAVIGATION_NATIVE_TESTS: '1'

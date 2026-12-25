@@ -152,7 +152,25 @@ class StageScrollTests(unittest.TestCase):
         self.assertTrue(restore_stage_view(context,nav,recipe['target']))
         self.assertEqual(len(actions),3)
         self.assertEqual([action['begin'] for action in actions],[[520,420,1,1],[680,475,1,1],[680,475,1,1]])
-        self.assertEqual([action['end'] for action in actions],[[520,20,1,1],[680,20,1,1],[680,720,1,1]])
+        self.assertEqual([action['end'] for action in actions],[[520,20,1,1],[680,20,1,1],[680,700,1,1]])
+
+    def test_moyin_bottom_landmark_stays_clear_of_stage_before_reverse(self):
+        recipe=next(r for r in json.loads(DATA.read_text(encoding='utf8'))['maps']
+                    if r['target']=='Mainline_066_Target')
+        for cx in (796,815):
+            with self.subTest(cx=cx):
+                frames=iter(['bottom','bottom','middle'])
+                actions=[]
+                def recognize(name,frame):
+                    return SimpleNamespace(hit=name==recipe['drag_node'] or frame=='middle',
+                                           box=(cx-46,313,92,79))
+                context=SimpleNamespace(run_recognition=recognize,
+                    run_action=lambda name,box,**kw:actions.append(kw['pipeline_override'][name]['action']['param']) or SimpleNamespace(success=True))
+                nav=self.navigator(context,capture=lambda:next(frames))
+                nav.locate=lambda:'task_destination' if nav.recognize(recipe['target']).hit else 'map'
+                self.assertTrue(restore_stage_view(context,nav,recipe['target']))
+                self.assertEqual([a['begin'] for a in actions],[[cx,352,1,1]]*2)
+                self.assertEqual([a['end'] for a in actions],[[cx,220,1,1],[cx,700,1,1]])
 
     def test_no_drag_on_unknown_map_missing_guard_or_cancellation_and_bounded_failure(self):
         recipe = json.loads(DATA.read_text(encoding='utf8'))['maps'][0]

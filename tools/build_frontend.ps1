@@ -6,6 +6,7 @@ param(
     [string]$InstallDirectory,
     [switch]$PrepareOnly,
     [switch]$NoRestore,
+    [switch]$NoBackup,
     [switch]$Install
 )
 
@@ -303,9 +304,11 @@ Write-Utf8 (Join-Path $outputRoot 'script-studio-build.json') (($buildInfo | Con
 
 if ($Install) {
     Assert-FrontendStopped
-    $backupRelative = 'backup/frontend-script-studio-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0, 6)
-    $backupRoot = Get-ContainedPath $installRoot $backupRelative
-    New-Item -ItemType Directory -Path $backupRoot -Force | Out-Null
+    if (-not $NoBackup) {
+        $backupRelative = 'backup/frontend-script-studio-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0, 6)
+        $backupRoot = Get-ContainedPath $installRoot $backupRelative
+        New-Item -ItemType Directory -Path $backupRoot -Force | Out-Null
+    }
     $installedFiles = @()
     foreach ($file in Get-ChildItem -LiteralPath $outputRoot -Recurse -File) {
         $relative = $file.FullName.Substring($outputRoot.Length).TrimStart([IO.Path]::DirectorySeparatorChar)
@@ -315,19 +318,22 @@ if ($Install) {
             $normalized -notmatch '^(libs/|runtimes/win-x64/native/)') { continue }
         $destination = Get-ContainedPath $installRoot $relative
         $existed = Test-Path -LiteralPath $destination
-        if ($existed) {
+        if ($existed -and -not $NoBackup) {
             $backupPath = Get-ContainedPath $backupRoot $relative
             New-Item -ItemType Directory -Path ([IO.Path]::GetDirectoryName($backupPath)) -Force | Out-Null
             Copy-Item -LiteralPath $destination -Destination $backupPath -Force
         }
         $installedFiles += [ordered]@{ path = $normalized; existed = $existed }
     }
-    Write-Utf8 (Join-Path $backupRoot 'installation.json') (($installedFiles | ConvertTo-Json -Depth 4) + "`n")
+    if (-not $NoBackup) {
+        Write-Utf8 (Join-Path $backupRoot 'installation.json') (($installedFiles | ConvertTo-Json -Depth 4) + "`n")
+    }
     foreach ($entry in $installedFiles) {
         $destination = Get-ContainedPath $installRoot $entry.path
         New-Item -ItemType Directory -Path ([IO.Path]::GetDirectoryName($destination)) -Force | Out-Null
         Copy-Item -LiteralPath (Get-ContainedPath $outputRoot $entry.path) -Destination $destination -Force
     }
-    Write-Host "Installed frontend. Previous binaries: $backupRoot"
+    if ($NoBackup) { Write-Host 'Installed frontend without backup.' }
+    else { Write-Host "Installed frontend. Previous binaries: $backupRoot" }
 }
 Write-Host "Frontend build output: $outputRoot"

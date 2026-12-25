@@ -65,6 +65,9 @@ public sealed class PersonalTransfer(string root, string? configDirectory = null
                 foreach (var entry in Directory.EnumerateFileSystemEntries(queue.Dequeue()))
                 {
                     var relative = folder + "/" + Path.GetRelativePath(path, entry).Replace('\\', '/');
+                    // Deleted scripts retain their original bytes, even if malformed.
+                    // Skip only on export so older, valid backups still import.
+                    if (relative.Equals("recordings/.trash", StringComparison.OrdinalIgnoreCase)) continue;
                     _ = Safe(path, Path.GetRelativePath(path, entry));
                     if (Directory.Exists(entry)) queue.Enqueue(entry);
                     else if (Allowed(relative)) yield return relative;

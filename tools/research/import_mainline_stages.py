@@ -21,7 +21,7 @@ VIEWPORT = (round(940*SCALE), 720)
 # 魔音幽谷贴着六欲魔天纵向长图的末端。若入口识别窗口仍留在末端，恢复视野
 # 就会从顶部一路滑到底才停下。将该入口的识别窗口固定在画面中带：滚到此处
 # 即停并点击；若地图原本就在底部，stage_view 会先反向拖一次把图标带回这里。
-CENTERED_ENTRY_ROIS = {66: [639, 255, 136, 300]}
+CENTERED_ENTRY_ROIS = {66: [631, 255, 136, 300]}
 
 
 def icon_patch(image, position=(0,0)):

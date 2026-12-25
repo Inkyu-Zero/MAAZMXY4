@@ -230,6 +230,48 @@ class RecordingStoreTests(unittest.TestCase):
         store.set_file_bindings(self.library,'默认战斗.json',{'second':'pipeline'},self.revision(),token)
         self.assertEqual(read_task_bindings(self.library),{'keep-other':'其他.json','second':'默认战斗.json'})
 
+    def test_binding_limits_reject_overflow_before_replacing_readable_index(self):
+        store.ensure_default_recordings(self.root)
+        index = self.library / '.bindings.json'
+        for count, filename, reason in [(256, 'other.json', '256'), (110, '长' * 176 + '.json', '64 KiB')]:
+            with self.subTest(count=count):
+                tasks = {f'custom-{i}': dict(file=filename, mode='pipeline') for i in range(count)}
+                original = json.dumps(dict(version=2, tasks=tasks), ensure_ascii=False, separators=(',', ':')).encode()
+                index.write_bytes(original)
+                _, token = store.binding_snapshot(self.library)
+                with self.assertRaisesRegex(ValueError, reason):
+                    store.set_file_bindings(self.library, '默认战斗.json', {'new': 'pipeline'}, self.revision(), token)
+                with self.assertRaisesRegex(ValueError, reason):
+                    bind_task_recording(self.library, 'new', '默认战斗.json', expected_revision=self.revision())
+                self.assertEqual(index.read_bytes(), original)
+                self.assertEqual(store.binding_snapshot(self.library), (tasks, token))
+
+    def test_unchanged_bindings_skip_publication_and_edits_keep_extension_fields(self):
+        store.ensure_default_recordings(self.root)
+        index = self.library / '.bindings.json'
+        name = '默认战斗.json'
+        document = dict(version=2, notes='保留', tasks={
+            'visible': dict(file=name, mode='pipeline', label='我的备注'),
+            'hidden': dict(file=name, mode='replace', scope={'instance': 'other'})})
+        original = json.dumps(document, ensure_ascii=False, separators=(',', ':')).encode()
+        index.write_bytes(original)
+        _, token = store.binding_snapshot(self.library)
+        with patch.object(store, '_publish') as publish, patch('script_library.os.replace') as replace:
+            store.set_file_bindings(self.library, name, {'visible': 'pipeline'}, self.revision(), token,
+                                    known_tasks={'visible'})
+            bind_task_recording(self.library, 'visible', name, expected_revision=self.revision())
+            publish.assert_not_called()
+            replace.assert_not_called()
+        self.assertEqual(index.read_bytes(), original)
+        store.set_file_bindings(self.library, name, {'visible': 'replace'}, self.revision(), token,
+                                known_tasks={'visible'})
+        document['tasks']['visible']['mode'] = 'replace'
+        self.assertEqual(json.loads(index.read_bytes()), document)
+        store.rename_recording(self.library, name, '改名', self.revision())
+        for task in document['tasks'].values():
+            task['file'] = '改名.json'
+        self.assertEqual(json.loads(index.read_bytes()), document)
+
     def test_binding_dialog_preserves_unknown_tasks_and_rejects_stale_catalog(self):
         store.ensure_default_recordings(self.root)
         bind_task_recording(self.library, 'external-task', '默认战斗.json', expected_revision=self.revision())

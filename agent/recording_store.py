@@ -7,7 +7,7 @@ from pathlib import Path
 import tempfile
 from uuid import uuid4
 
-from script_library import (_binding_lock, _bindings_state, _index_path, _task_id,
+from script_library import (_binding_lock, _bindings_state, _index_path, _task_id, encode_binding_index,
                             library_recording_path, publish_new_file, read_limited)
 from script_studio.model import MAX_FILE_BYTES, RecordingDocument
 
@@ -125,7 +125,7 @@ def ensure_default_recordings(root):
                     bindings[initial['task_id']] = dict(file=entry['file'], mode=initial['mode'])
                     added_binding = True
             if added_binding:
-                _publish(_index_path(directory), _encoded(dict(version=2, tasks=bindings)), binding_raw)
+                _publish(_index_path(directory), encode_binding_index(bindings, binding_raw), binding_raw)
             registry['bindings_initialized'] = True
             _publish(_index_path(directory, DEFAULT_INDEX), _encoded(registry), previous)
     return seeded
@@ -151,16 +151,18 @@ def set_file_bindings(directory, filename, task_modes, expected_revision, expect
         bindings, raw = _bindings_state(directory)
         if hashlib.sha256(raw or b'').hexdigest() != expected_bindings:
             raise ValueError('任务绑定已被其他窗口修改，请刷新后重新选择。')
-        for key, value in list(bindings.items()):
+        updated = bindings.copy()
+        for key, value in bindings.items():
             # A temporary catalog omission must not erase an unseen custom task.
             if value['file'] == filename and key not in task_modes and (known_tasks is None or key in known_tasks):
-                del bindings[key]
+                del updated[key]
         for key, mode in task_modes.items():
             _task_id(key)
             if mode not in ('pipeline', 'replace'): raise ValueError('任务绑定方式无效。')
-            bindings[key] = dict(file=filename, mode=mode)
-        _publish(_index_path(directory), _encoded(dict(version=2, tasks=bindings)), raw,
-                 verify=lambda: _revision_file(directory, filename, expected_revision))
+            updated[key] = dict(file=filename, mode=mode)
+        if updated != bindings:
+            _publish(_index_path(directory), encode_binding_index(updated, raw), raw,
+                     verify=lambda: _revision_file(directory, filename, expected_revision))
     return dict(file=filename, task_ids=list(task_modes))
 
 
@@ -216,10 +218,10 @@ def rename_recording(directory, filename, name, expected_revision):
         selected_raw = _read(selected_path)
         selected = _json(selected_raw) if selected_raw is not None else None
         updates = _folder_updates(directory, renamed=(filename, destination.name))
-        if any(item['file'] == filename for item in bindings.values()):
+        if filename != destination.name and any(item['file'] == filename for item in bindings.values()):
             for item in bindings.values():
                 if item['file'] == filename: item['file'] = destination.name
-            updates.append((_index_path(directory), binding_raw, _encoded(dict(version=2, tasks=bindings))))
+            updates.append((_index_path(directory), binding_raw, encode_binding_index(bindings, binding_raw)))
         for item in registry['items'].values():
             if item['file'] == filename: item['file'] = destination.name
         if default_raw is not None and _json(default_raw) != registry:
@@ -276,9 +278,8 @@ def _delete_recordings_locked(directory, revisions, *, folder_updates=None):
     archives = {name: trash / (uuid4().hex + '-' + name) for name in originals}
     updates = _folder_updates(directory, removed=originals) if folder_updates is None else list(folder_updates)
     if affected:
-        binding_document = _json(binding_raw)
-        for key in affected: del binding_document['tasks'][key]
-        updates.append((_index_path(directory), binding_raw, _encoded(binding_document)))
+        for key in affected: del bindings[key]
+        updates.append((_index_path(directory), binding_raw, encode_binding_index(bindings, binding_raw)))
     if default_raw is not None and _json(default_raw) != registry:
         updates.append((_index_path(directory, DEFAULT_INDEX), default_raw, _encoded(registry)))
     published, moved = [], []

@@ -77,14 +77,17 @@ def build(client_zip, compiler, cache, out, work, *, download=False):
         'Bundled Microsoft installers are unmodified; their license terms apply.\n'+
         '\n'.join(d['id']+' '+d['version']+'\n'+d['url']+'\n'+d['license'] for d in lock['dependencies'])+'\n', 'utf8')
     files = sorted(p.relative_to(stage).as_posix() for p in stage.rglob('*') if p.is_file())
-    (stage/'installer-files.json').write_text(json.dumps(dict(schema=1, files=files), ensure_ascii=False, indent=2), 'utf8')
+    resources = {name: sha256_file(stage/name) for name in files if name.startswith('resource/')}
+    (stage/'installer-files.json').write_text(json.dumps(
+        dict(schema=1, files=files, resource_sha256=resources), ensure_ascii=False, indent=2), 'utf8')
     files.append('installer-files.json')
     lines = []
     for name in files:
         destination = str(Path(name).parent).replace('/', '\\')
         flags = 'ignoreversion'
         if name == 'interface.json': flags += ' uninsneveruninstall'
-        if name.startswith('agent/recordings/'): flags += ' onlyifdoesntexist uninsneveruninstall'
+        if name.startswith('agent/recordings/') or name.endswith('/mfa_layout.json'):
+            flags += ' onlyifdoesntexist uninsneveruninstall'
         lines.append('Source: '+quote(stage/name)+'; DestDir: '+quote('{app}'+('\\'+destination if destination != '.' else ''))+'; Flags: '+flags)
     (script/'payload-files.iss').write_text('\n'.join(lines)+'\n', 'utf-8-sig')
     values = dict(ClientVersion=version, FileVersion='.'.join(version.split('-')[0].split('.')[:3])+'.0',

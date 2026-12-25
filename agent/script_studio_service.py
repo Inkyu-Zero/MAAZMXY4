@@ -281,7 +281,7 @@ class StudioService:
         try:
             records, binding_revision = binding_snapshot(self.directory)
             bindings = {key: value['file'] for key, value in records.items()}
-            tasks = task_catalog(self.root, bindings=records)
+            tasks = task_catalog(self.root, bindings=records, diagnostics=library_errors)
             # binding_snapshot already validated this revision, including IDs and modes.
             for task_id, filename in bindings.items():
                 try:
@@ -368,7 +368,7 @@ class StudioService:
             return result
         if method == 'execution_plan':
             return execution_plan(self.root, params.get('name'), params.get('entry'), params.get('overrides'),
-                                  report_unbound=params.get('report_unbound', False))
+                                  report_unbound=params.get('report_unbound', False), instance_id=params.get('instance_id'))
         if method == 'unbind_task':
             self.require_idle()
             return unbind_task_recording(self.directory, params.get('task_id'), expected_file=params.get('expected_file'))
