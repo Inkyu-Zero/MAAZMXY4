@@ -18,7 +18,7 @@ public sealed record PageTourPage(string Id, Control Owner, object? Context, obj
         ReferenceEquals(Owner, other.Owner) && ReferenceEquals(Context, other.Context) && ReferenceEquals(Scope, other.Scope);
 }
 
-/// <summary>Observes existing UI state. Only explicit replay may ask the host to navigate.</summary>
+/// <summary>Page-local tips and the mandatory task, library and encyclopedia chapters.</summary>
 public sealed class PageTourHost : IDisposable
 {
     private readonly Control _root;
@@ -27,20 +27,25 @@ public sealed class PageTourHost : IDisposable
     private readonly Func<bool> _busy;
     private readonly Func<bool> _obscured;
     private readonly Func<PageTourProgress> _progress;
+    private readonly Action<string?>? _routeIntroduction;
     private readonly DispatcherTimer _watch = new() { Interval = TimeSpan.FromMilliseconds(100) };
     private PageTourPage? _entry, _active;
     private PageTourProgress? _activeProgress;
     private PageTourPage? _pending;
     private int? _resumeStep;
+    public bool IsPaused => _resumeStep.HasValue;
+    public event Action? PauseCancelled;
     private bool _disposed, _queued, _replaying;
     private int _navigationVersion;
     private CancellationTokenSource? _replayCancellation;
 
     public PageTourHost(Control root, TeachingTipOverlay overlay, Func<PageTourPage?> page,
-        Func<bool> busy, Func<PageTourProgress> progress, Func<bool>? obscured = null)
+        Func<bool> busy, Func<PageTourProgress> progress, Func<bool>? obscured = null,
+        Action<string?>? routeIntroduction = null)
     {
         _root = root; _overlay = overlay; _page = page; _busy = busy; _progress = progress;
         _obscured = obscured ?? (() => false);
+        _routeIntroduction = routeIntroduction;
         root.LayoutUpdated += LayoutUpdated;
         root.DetachedFromVisualTree += Detached;
         root.AddHandler(InputElement.PointerPressedEvent, OutsidePointer, RoutingStrategies.Tunnel, true);
@@ -70,7 +75,7 @@ public sealed class PageTourHost : IDisposable
             if (_pending != null && !_obscured())
             {
                 var index = _resumeStep;
-                CancelPending(); Start(page, replay: false, resumeStep: index);
+                CancelPending(resuming: true); Start(page, replay: false, resumeStep: index);
             }
             else if (_overlay.IsRunning && _obscured()) Pause(page);
             return;
@@ -89,7 +94,12 @@ public sealed class PageTourHost : IDisposable
     public static bool HasModalWindow(Control root) => TopLevel.GetTopLevel(root) is Window window &&
         window.OwnedWindows.Any(w => w.IsVisible && w.IsDialog);
 
-    private void CancelPending() { _pending = null; _resumeStep = null; _watch.Stop(); }
+    private void CancelPending(bool resuming = false)
+    {
+        var cancelled = IsPaused && !resuming;
+        _pending = null; _resumeStep = null; _watch.Stop();
+        if (cancelled) PauseCancelled?.Invoke();
+    }
 
     private void Pause(PageTourPage page)
     {
@@ -101,6 +111,12 @@ public sealed class PageTourHost : IDisposable
     private void Start(PageTourPage page, bool replay, int? resumeStep = null)
     {
         var progress = _progress();
+        var required = _routeIntroduction != null && progress.RequiredPage != null;
+        if (required && page.Id != progress.RequiredPage)
+        {
+            _routeIntroduction!(progress.RequiredPage);
+            return;
+        }
         var index = resumeStep ?? progress.StartIndex(page.Id, page.Steps.Select(s => s.Id).ToArray(), replay);
         if (index == null) return;
         _active = page; _activeProgress = progress;
@@ -109,7 +125,7 @@ public sealed class PageTourHost : IDisposable
             if (_disposed || !page.SameEntry(_page()) || _busy()) return false;
             if (!_obscured()) return true;
             Pause(page); return false;
-        });
+        }, required);
         if (_overlay.IsRunning) _watch.Start();
         else { _active = null; _activeProgress = null; }
     }
@@ -122,22 +138,52 @@ public sealed class PageTourHost : IDisposable
     private void Dismissed(TourDismissal reason, int index)
     {
         _watch.Stop();
+        var advance = reason == TourDismissal.Completed && _active != null &&
+            _active.Id == _activeProgress?.RequiredPage && _routeIntroduction != null;
+        var scope = _active?.Scope;
         if (_active != null)
             _activeProgress?.Record(_active.Id, _active.Steps[index].Id,
                 reason == TourDismissal.Completed ? "completed" : reason == TourDismissal.Skipped ? "skipped" : "reading");
+        var destination = _activeProgress?.RequiredPage;
+        var retry = advance && _activeProgress?.LastSaveSucceeded == false;
         _active = null; _activeProgress = null;
+        if (advance)
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_disposed || _entry == null || !ReferenceEquals(scope, _entry.Scope)) return;
+                if (retry)
+                {
+                    Start(_entry, replay: false, resumeStep: index);
+                    _overlay.ShowSaveFailure();
+                }
+                else _routeIntroduction!(destination);
+            });
     }
 
-    private void OutsidePointer(object? sender, PointerPressedEventArgs e) => OutsideInput(e.Source);
-    private void OutsideKey(object? sender, KeyEventArgs e) => OutsideInput(e.Source);
-    private void OutsideInput(object? source)
+    private void OutsidePointer(object? sender, PointerPressedEventArgs e) => OutsideInput(e);
+    private void OutsideKey(object? sender, KeyEventArgs e) => OutsideInput(e);
+    private void OutsideInput(RoutedEventArgs e)
     {
-        if (_overlay.OwnsInput(source)) return;
+        if (_overlay.OwnsInput(e.Source)) return;
+        // A connection or a modal can temporarily hide the first lesson. A click while
+        // waiting must not cancel the only callback that can resume that lesson.
+        if (_pending != null && _routeIntroduction != null && _progress().RequiredPage != null)
+        {
+            if (e is not KeyEventArgs { KeyModifiers: KeyModifiers.Alt }) e.Handled = true;
+            return;
+        }
+        if (_overlay.IsRequired)
+        {
+            // Leave window-level shortcuts (including Alt+F4) available.
+            if (e is not KeyEventArgs { KeyModifiers: KeyModifiers.Alt }) e.Handled = true;
+            if (e is KeyEventArgs { Key: Key.Tab }) _overlay.FocusStep();
+            return;
+        }
         ++_navigationVersion;
         _replayCancellation?.Cancel();
         CancelPending();
         _overlay.StopTutorial(TourDismissal.Interrupted);
-        // Never handle the input: the business control keeps its original behavior.
+        // Optional page explanations keep the business control's original behavior.
     }
 
     public async Task<bool> ReplayAsync(string id, Func<CancellationToken, Task<bool>> navigate)

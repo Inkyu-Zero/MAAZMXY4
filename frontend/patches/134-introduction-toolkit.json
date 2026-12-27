@@ -1,0 +1,6 @@
+{
+  "description": "Keep MaaToolkit's native config in the same sandbox.",
+  "path": "MFAAvalonia/Extensions/MaaFW/MaaProcessor.cs",
+  "find": "public static MaaToolkit Toolkit { get; } = new(true, AppPaths.DataRoot);",
+  "replace": "public static MaaToolkit Toolkit { get; } = new(true, MFAAvalonia.Services.IntroductionSession.IsActive\n        ? System.IO.Path.GetDirectoryName(AppPaths.ConfigDirectory)! : AppPaths.DataRoot);"
+}

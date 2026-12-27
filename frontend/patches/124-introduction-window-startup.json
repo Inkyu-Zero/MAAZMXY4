@@ -1,0 +1,35 @@
+{
+  "path": "MFAAvalonia/Views/Windows/RootView.axaml.cs",
+  "steps": [
+    {
+      "description": "Skip automatic work without returning early from controller and task UI initialization.",
+      "find": "            if (AppRuntime.IsAutoStart)",
+      "replace": "            var skipAutomaticStartup = MFAAvalonia.Services.IntroductionSession.SkipAutomaticStartup;\n            if (!skipAutomaticStartup && AppRuntime.IsAutoStart)"
+    },
+    {
+      "description": "Do not schedule the all-instances launcher or its extra programs.",
+      "find": "            if (globalStartEnabled && !Convert.ToBoolean(GlobalConfiguration.GetValue(ConfigurationKeys.NoAutoStart, bool.FalseString)))",
+      "replace": "            if (!skipAutomaticStartup && globalStartEnabled && !Convert.ToBoolean(GlobalConfiguration.GetValue(ConfigurationKeys.NoAutoStart, bool.FalseString)))"
+    },
+    {
+      "description": "Keep startup hooks for ordinary sessions. Defer publishing the software-launch preparation until admission.",
+      "find": "                        if (!Convert.ToBoolean(GlobalConfiguration.GetValue(ConfigurationKeys.NoAutoStart, bool.FalseString))\n                            && (beforeTask.Contains(\"Startup\", StringComparison.OrdinalIgnoreCase) || startupScriptOnly))\n                        {\n                            // 只有当不是 StartupScriptOnly 时才启动游戏\n                            if (!startupScriptOnly)\n                            {\n                                vm.Processor.TaskQueue.Enqueue(new MFATask\n                                {\n                                    Name = \"启动前\",\n                                    Type = MFATask.MFATaskType.MFA,\n                                    Action = async () => await vm.Processor.WaitSoftware(),\n                                    OwnerViewModel = vm,\n                                });\n                            }",
+      "replace": "                        if (!skipAutomaticStartup && !Convert.ToBoolean(GlobalConfiguration.GetValue(ConfigurationKeys.NoAutoStart, bool.FalseString))\n                            && (beforeTask.Contains(\"Startup\", StringComparison.OrdinalIgnoreCase) || startupScriptOnly))\n                        {"
+    },
+    {
+      "description": "Keep StartupScriptOnly separate from starting the game and skip the default connection probe while teaching.",
+      "find": "                            vm.Processor.Start(onlyStart, checkUpdate: false);\n                        }\n                        else\n                        {\n                            var controllerType = vm.CurrentController;\n                            var controllerKey = controllerType switch",
+      "replace": "                            if (startupScriptOnly)\n                                vm.Processor.Start(onlyStart, checkUpdate: false);\n                            else\n                                vm.Processor.StartWithPreparation(onlyStart, checkUpdate: false, new MFATask\n                                {\n                                    Name = \"启动前\",\n                                    Type = MFATask.MFATaskType.MFA,\n                                    Action = async () => await vm.Processor.WaitSoftware(),\n                                    OwnerViewModel = vm,\n                                });\n                        }\n                        else if (!skipAutomaticStartup)\n                        {\n                            var controllerType = vm.CurrentController;\n                            var controllerKey = controllerType switch"
+    },
+    {
+      "description": "Submit the connection check as part of the request, never as an orphan queue entry.",
+      "find": "                                vm.Processor.TaskQueue.Enqueue(new MFATask\n                                {\n                                    Name = \"连接检测\",\n                                    Type = MFATask.MFATaskType.MFA,\n                                    Action = async () => await vm.Processor.TestConnecting(),\n                                    OwnerViewModel = vm,\n                                });\n                                vm.Processor.Start(true, checkUpdate: false);",
+      "replace": "                                vm.Processor.StartWithPreparation(onlyStart: true, checkUpdate: false, new MFATask\n                                {\n                                    Name = \"连接检测\",\n                                    Type = MFATask.MFATaskType.MFA,\n                                    Action = async () => await vm.Processor.TestConnecting(),\n                                    OwnerViewModel = vm,\n                                });"
+    },
+    {
+      "description": "An incoming launch request can show the window, but cannot interrupt an active introduction.",
+      "find": "        if (!command.AutoStart) return;",
+      "replace": "        if (!command.AutoStart || MFAAvalonia.Services.IntroductionSession.IsActive) return;"
+    }
+  ]
+}

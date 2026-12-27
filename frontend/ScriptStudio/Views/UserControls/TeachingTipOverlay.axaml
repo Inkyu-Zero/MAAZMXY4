@@ -3,25 +3,27 @@
     <Grid x:Name="OverlayRoot">
         <Canvas>
             <Border x:Name="OverlayMask" IsVisible="False" IsHitTestVisible="False"
-                    BorderThickness="2" CornerRadius="7" BorderBrush="{DynamicResource SukiPrimaryColor}" Background="#108497B0" />
-            <Border x:Name="TipBorder" CornerRadius="10" Padding="16" IsHitTestVisible="True"
+                    BorderThickness="2" CornerRadius="10" BorderBrush="{DynamicResource SukiPrimaryColor}" Background="#0D4584E8" />
+            <Border x:Name="TipBorder" CornerRadius="14" Padding="17,15" IsHitTestVisible="True"
+                    BoxShadow="0 5 20 0 #240D1730"
                     BorderBrush="{DynamicResource SukiPrimaryColor}" BorderThickness="1"
                     Background="{DynamicResource SukiCardBackground}">
-                <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
+                <Grid RowDefinitions="Auto,*,Auto" RowSpacing="10">
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
                         <TextBlock x:Name="TipTitle" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"
                                    Foreground="{DynamicResource SukiText}" />
-                        <TextBlock x:Name="StepCount" Grid.Column="1" FontSize="12" VerticalAlignment="Top"
-                                   Foreground="{DynamicResource SukiText}" Opacity=".7" />
+                        <TextBlock x:Name="StepCount" Grid.Column="1" FontSize="12" VerticalAlignment="Center"
+                                   FontWeight="SemiBold" Foreground="{DynamicResource SukiText}" Opacity=".8" />
                     </Grid>
                     <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-                        <TextBlock x:Name="TipDescription" FontSize="13" TextWrapping="Wrap" LineHeight="22"
+                        <TextBlock x:Name="TipDescription" FontSize="14" TextWrapping="Wrap" LineHeight="24"
                                    Foreground="{DynamicResource SukiText}" />
                     </ScrollViewer>
                     <WrapPanel Grid.Row="2" HorizontalAlignment="Right">
-                        <Button x:Name="CloseButton" Content="跳过本页" Margin="0,0,6,4" Padding="10,6" />
-                        <Button x:Name="PrevButton" Content="上一步" Margin="0,0,6,4" Padding="10,6" />
-                        <Button x:Name="NextButton" Content="下一步" Margin="0,0,0,4" Padding="10,6" />
+                        <Button x:Name="CloseButton" Classes="Basic" Content="关闭" Margin="0,0,8,0" Padding="10,6" />
+                        <Button x:Name="PrevButton" Classes="Rounded" Content="上一步" Margin="0,0,8,0" Padding="13,6" />
+                        <Button x:Name="NextButton" Classes="Flat Rounded" Content="下一步" Padding="16,6"
+                                FontWeight="SemiBold" Background="{DynamicResource SukiPrimaryColor}" Foreground="White" />
                     </WrapPanel>
                 </Grid>
             </Border>

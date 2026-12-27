@@ -109,8 +109,15 @@ internal sealed class BindingChoices
 internal sealed class TaskBindingPicker : StackPanel
 {
     public BindingChoices Choices { get; }
+    internal event Action? SelectionChanged;
     private readonly TextBlock _summary = new() { Name = "BindingSummary", TextWrapping = TextWrapping.Wrap, FontSize = 12 };
-    private readonly ListBox _tasks = new() { Name = "BindingTasks", ClipToBounds = true };
+    // ListBoxItem draws its own selection checkmark in Suki. Only BindTask represents a binding.
+    private readonly ItemsControl _tasks = new()
+    {
+        Name = "BindingTasks", ClipToBounds = true,
+        ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel())
+    };
+    private readonly ScrollViewer _taskViewport;
     private readonly TextBox _search = new() { Name = "BindingSearch", Watermark = "搜索任务名、地图或入口" };
     private readonly ComboBox _filter = new() { Name = "BindingGroup", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly CheckBox _bound = new() { Name = "BindingOnlyBound", Content = "仅看已绑定" };
@@ -119,22 +126,23 @@ internal sealed class TaskBindingPicker : StackPanel
     private readonly string _filename;
     private HashSet<string>? _visibleIds;
 
-    public TaskBindingPicker(JsonArray tasks, string filename, bool canBind, double height)
+    public TaskBindingPicker(JsonArray tasks, string filename, bool canBind, double height, bool compactExample = false)
     {
         _filename = filename; _canBind = canBind;
         Choices = new(tasks, filename);
         Spacing = 8;
         Children.Add(new TextBlock { Text = "绑定任务", FontSize = 17, FontWeight = FontWeight.SemiBold });
-        Children.Add(_search);
+        if (!compactExample) Children.Add(_search);
         var filters = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
         _filter.ItemsSource = new[] { "全部地区与类型" }.Concat(Choices.Filters).ToList();
         _filter.SelectedIndex = 0;
         Grid.SetColumn(_bound, 1); filters.Children.Add(_filter); filters.Children.Add(_bound);
-        Children.Add(filters);
-        _tasks.Height = height;
-        ScrollViewer.SetHorizontalScrollBarVisibility(_tasks, ScrollBarVisibility.Disabled);
+        if (!compactExample) Children.Add(filters);
         _tasks.ItemTemplate = new FuncDataTemplate<BindingChoices.TaskRow>((task, _) => task == null ? new TextBlock() : Row(task));
-        Children.Add(_tasks); Children.Add(_empty);
+        _taskViewport = new ScrollViewer { Height = height, Content = _tasks,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        Children.Add(_taskViewport);
+        Children.Add(_empty);
         Children.Add(new ScrollViewer { Content = _summary, MaxHeight = 84,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
         _search.TextChanged += (_, _) => Refresh();
@@ -155,21 +163,23 @@ internal sealed class TaskBindingPicker : StackPanel
             _bound.IsChecked == true);
         _visibleIds = matches.Select(t => t.Id).ToHashSet(StringComparer.Ordinal);
         _tasks.ItemsSource = matches;
+        _taskViewport.Offset = default;
         _empty.IsVisible = matches.Count == 0;
         _summary.Text = Choices.Summary(_visibleIds);
     }
 
     private Control Row(BindingChoices.TaskRow task)
     {
-        var caption = new StackPanel { Spacing = 2 };
+        var caption = new StackPanel { Spacing = 2, Background = Brushes.Transparent };
         caption.Children.Add(new TextBlock { Text = task.Label, TextWrapping = TextWrapping.Wrap });
         var label = task.BoundFile == _filename ? "此脚本" : task.BoundFile;
         if (label != null)
             caption.Children.Add(new TextBlock { Text = "已绑定 · " + label, Opacity = .7, FontSize = 11,
                 TextTrimming = TextTrimming.CharacterEllipsis });
         var check = new CheckBox { Name = "BindTask", Tag = task.Id, Content = caption,
+            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
             IsChecked = Choices.Selected(task), IsEnabled = _canBind || task.BoundFile == _filename };
-        var panel = new StackPanel { Spacing = 2 };
+        var panel = new StackPanel { Spacing = 2, Margin = new Thickness(6, 5) };
         panel.Children.Add(check);
         var mode = new ComboBox
         {
@@ -187,6 +197,7 @@ internal sealed class TaskBindingPicker : StackPanel
             if (mode.SelectedIndex < 0 && check.IsChecked == true) return;
             Choices.Set(task, check.IsChecked == true, mode.SelectedIndex < 0 ? Choices.Mode(task) : task.Modes[mode.SelectedIndex]);
             _summary.Text = Choices.Summary(_visibleIds);
+            SelectionChanged?.Invoke();
         }
         mode.SelectionChanged += (_, _) => Update();
         check.IsCheckedChanged += (_, _) => Update();

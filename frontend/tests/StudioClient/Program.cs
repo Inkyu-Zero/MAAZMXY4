@@ -24,6 +24,16 @@ internal static class Program
         using (var old = new ScriptStudioClient(Path.GetTempPath()))
         using (var current = new ScriptStudioClient(Path.GetTempPath()))
         {
+            ScriptStudioGuard.IntroductionActive = true;
+            try
+            {
+                ScriptStudioGuard.ThrowIfCapturing();
+                throw new Exception("Task start permitted during mandatory introduction");
+            }
+            catch (InvalidOperationException ex) when (ex.Message.Contains("新手引导")) { }
+            finally { ScriptStudioGuard.IntroductionActive = false; }
+            ScriptStudioGuard.ThrowIfCapturing();
+            Console.WriteLine("PASS introduction guard releases after completion");
             var previous = ScriptStudioGuard.BeginCapture(old);
             previous.Dispose();
             using (var nextTake = ScriptStudioGuard.BeginCapture(old))

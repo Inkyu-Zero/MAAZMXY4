@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Media;
@@ -23,9 +24,11 @@ public partial class TeachingTipOverlay : UserControl
     private IReadOnlyList<TutorialStep> _steps = Array.Empty<TutorialStep>();
     private int _currentStep, _generation;
     private bool _attached;
-    private Control? _previousFocus;
+    private Control? _previousFocus, _exercise;
+    private Action? _endExercise;
     private Func<bool>? _canContinue;
     public bool IsRunning { get; private set; }
+    public bool IsRequired { get; private set; }
     public int CurrentStep => _currentStep;
     public event Action<int>? StepChanged;
     public event Action<TourDismissal, int>? Dismissed;
@@ -44,36 +47,50 @@ public partial class TeachingTipOverlay : UserControl
         _closeButton = this.FindControl<Button>("CloseButton")!;
         _arrow = this.FindControl<Polygon>("TipArrow")!;
         _prevButton.Click += (_, _) => Move(-1);
-        _nextButton.Click += (_, _) => { if (!CanContinue()) return; if (_currentStep == _steps.Count - 1) StopTutorial(TourDismissal.Completed); else Move(1); };
-        _closeButton.Click += (_, _) => StopTutorial(TourDismissal.Skipped);
+        _nextButton.Click += (_, _) =>
+        {
+            if (!CanContinue() || _exercise != null) return;
+            if (_currentStep == _steps.Count - 1) StopTutorial(TourDismissal.Completed);
+            else Move(1);
+        };
+        _closeButton.Click += (_, _) => { if (!IsRequired) StopTutorial(TourDismissal.Skipped); };
         _tipBorder.KeyDown += (_, e) =>
         {
-            if (e.Key == Key.Escape && OwnsInput(e.Source)) { e.Handled = true; StopTutorial(TourDismissal.Skipped); }
+            if (e.Key == Key.Escape && OwnsInput(e.Source))
+            {
+                e.Handled = true;
+                if (!IsRequired) StopTutorial(TourDismissal.Skipped);
+            }
         };
         _trackingTimer.Tick += (_, _) => PositionTip();
         AttachedToVisualTree += (_, _) => _attached = true;
         DetachedFromVisualTree += (_, _) => { _attached = false; StopTutorial(TourDismissal.Interrupted); };
     }
 
-    public bool OwnsInput(object? source) => source is Visual visual &&
-        (ReferenceEquals(visual, _tipBorder) || visual.GetVisualAncestors().Contains(_tipBorder));
+    public bool OwnsInput(object? source) =>
+        (_exercise != null && _steps[_currentStep].OwnsExerciseInput?.Invoke(source) == true) ||
+        source is Visual visual &&
+        (ReferenceEquals(visual, _tipBorder) || ReferenceEquals(visual, _exercise) ||
+         visual.GetVisualAncestors().Any(v => v == _tipBorder || v == _exercise));
 
-    public void StartTutorial(IReadOnlyList<TutorialStep> steps, int index = 0, Func<bool>? canContinue = null)
+    public void StartTutorial(IReadOnlyList<TutorialStep> steps, int index = 0, Func<bool>? canContinue = null, bool required = false)
     {
         if (!_attached || steps.Count == 0) return;
         StopTutorial(TourDismissal.Interrupted);
         _canContinue = canContinue;
+        IsRequired = required;
+        _closeButton.IsVisible = !required;
         _steps = steps; _currentStep = Math.Clamp(index, 0, steps.Count - 1);
         _previousFocus = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
         IsRunning = IsVisible = true;
-        var generation = ++_generation;
         ShowStep();
         _trackingTimer.Start();
-        Dispatcher.UIThread.Post(() =>
-        {
-            if (!IsRunning || !_attached || generation != _generation || !CanContinue()) return;
-            PositionTip(); _nextButton.Focus();
-        }, DispatcherPriority.Loaded);
+    }
+
+    internal void ShowSaveFailure()
+    {
+        _titleBlock.Text = "进度未保存，请检查写入权限后重试";
+        _nextButton.Content = "重试";
     }
 
     private void Move(int delta)
@@ -85,17 +102,80 @@ public partial class TeachingTipOverlay : UserControl
 
     private void ShowStep()
     {
+        EndExercise();
         var step = _steps[_currentStep];
         _titleBlock.Text = step.Title;
-        _descBlock.Text = step.Description();
+        // Create native inlines once per step. The positioning timer must not overwrite them.
+        var runs = _descBlock.Inlines!;
+        runs.Clear();
+        var parts = step.Description.Split("**", StringSplitOptions.None);
+        for (var i = 0; i < parts.Length; i++)
+            if (parts[i].Length > 0)
+                runs.Add(i % 2 == 0 ? new Run(parts[i]) :
+                    new Run(parts[i]) { FontWeight = FontWeight.Bold, TextDecorations = TextDecorations.Underline });
         _countBlock.Text = $"{_currentStep + 1} / {_steps.Count}";
         _prevButton.IsVisible = _currentStep > 0;
-        if (!_prevButton.IsVisible && _prevButton.IsFocused) _nextButton.Focus();
-        _nextButton.Content = _currentStep == _steps.Count - 1 ? "完成" : "下一步";
+        var generation = ++_generation;
+        if (step.BeginExercise != null)
+        {
+            _endExercise = step.EndExercise;
+            _exercise = step.BeginExercise(() =>
+            {
+                if (IsRunning && generation == _generation && _exercise != null) Move(1);
+            });
+            _exercise.SizeChanged += ExerciseResized;
+        }
+        _nextButton.IsVisible = _exercise == null;
+        _nextButton.Content = _currentStep < _steps.Count - 1 ? "下一步"
+            : !IsRequired ? "完成" : step.Id switch
+            {
+                "logs" => "去脚本库",
+                "record_double_discard" => "去游戏百科",
+                "database_details" => "完成并重启助手",
+                _ => "完成"
+            };
+        _overlayRoot.Background = IsRequired && _exercise == null ? Brushes.Transparent : null;
+        SetTipVisible(true);
         _arrow.IsVisible = _overlayMask.IsVisible = false;
         StepChanged?.Invoke(_currentStep);
-        var generation = _generation;
-        Dispatcher.UIThread.Post(() => { if (IsRunning && _attached && generation == _generation) PositionTip(); }, DispatcherPriority.Render);
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!IsRunning || !_attached || generation != _generation) return;
+            PositionTip();
+            if (IsRunning && (_exercise != null || !_prevButton.IsFocused)) FocusStep();
+        }, DispatcherPriority.Render);
+    }
+
+    public void FocusStep()
+    {
+        if (_exercise is { } row)
+            row.GetVisualDescendants().OfType<Control>()
+                .FirstOrDefault(c => c.Focusable && c.IsEffectivelyVisible && c.IsEffectivelyEnabled)?.Focus();
+        else _nextButton.Focus();
+    }
+
+    private void EndExercise()
+    {
+        if (_exercise != null) _exercise.SizeChanged -= ExerciseResized;
+        _exercise = null;
+        _endExercise?.Invoke();
+        _endExercise = null;
+    }
+
+    private void ExerciseResized(object? sender, SizeChangedEventArgs e)
+    {
+        // Reposition immediately when "绑定任务" expands, before the next tracking tick.
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (ReferenceEquals(sender, _exercise) && IsRunning) PositionTip();
+        }, DispatcherPriority.Render);
+    }
+
+    private void SetTipVisible(bool visible)
+    {
+        // Retain the measured size for placement when a narrow window is resized.
+        _tipBorder.Opacity = visible ? 1 : 0;
+        _tipBorder.IsHitTestVisible = visible;
     }
 
     public void StopTutorial(TourDismissal reason)
@@ -104,6 +184,8 @@ public partial class TeachingTipOverlay : UserControl
         var running = IsRunning;
         var restoreFocus = OwnsInput(TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement());
         IsRunning = IsVisible = false;
+        IsRequired = false;
+        EndExercise();
         _canContinue = null;
         _arrow.IsVisible = _overlayMask.IsVisible = false;
         if (running) Dismissed?.Invoke(reason, _currentStep);
@@ -147,7 +229,7 @@ public partial class TeachingTipOverlay : UserControl
         _tipBorder.MaxHeight = Math.Max(1, height - 16);
         var step = _steps[_currentStep];
         Control? target = null;
-        try { target = step.FindTarget?.Invoke(); _descBlock.Text = step.Description(); }
+        try { target = _exercise ?? step.FindTarget?.Invoke(); }
         catch { } // A disappearing target falls back to the same explanation, never a business error.
         _tipBorder.Measure(new Size(_tipBorder.Width, _tipBorder.MaxHeight));
         var tipSize = _tipBorder.DesiredSize;
@@ -168,8 +250,16 @@ public partial class TeachingTipOverlay : UserControl
                 _overlayMask.IsVisible = true;
                 AdjustArrowToTip(placement, cutout, x, y, tipSize);
             }
-            else _arrow.IsVisible = false;
+            else
+            {
+                _arrow.IsVisible = false;
+                // The interactive row already contains all controls. Never cover it on a small screen.
+                if (_exercise != null) { SetTipVisible(false); return; }
+                x = Math.Max(8, (width - tipSize.Width) / 2);
+                y = Math.Max(8, (height - tipSize.Height) / 2);
+            }
         }
+        SetTipVisible(true);
         Canvas.SetLeft(_tipBorder, x); Canvas.SetTop(_tipBorder, y);
     }
 
@@ -349,7 +439,10 @@ public sealed class TutorialStep
 {
     public string Id { get; init; } = "";
     public string Title { get; init; } = "";
-    public Func<string> Description { get; init; } = () => "";
+    public string Description { get; init; } = "";
+    public Func<Action, Control>? BeginExercise { get; init; }
+    public Action? EndExercise { get; init; }
+    public Func<object?, bool>? OwnsExerciseInput { get; init; }
     public Func<Control?>? FindTarget { get; init; }
     public TipPlacement PreferredPlacement { get; init; } = TipPlacement.Bottom;
 }

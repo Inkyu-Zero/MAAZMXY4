@@ -136,6 +136,19 @@
     "frontend/patches/118-export-log-button.json",
     "frontend/patches/119-export-diagnostic-consent.json",
     "frontend/patches/120-export-consent-at-entry.json",
-    "frontend/patches/121-export-choice-once.json"
+    "frontend/patches/121-export-choice-once.json",
+    "frontend/patches/122-introduction-box-startup.json",
+    "frontend/patches/123-guarded-task-preparation.json",
+    "frontend/patches/124-introduction-window-startup.json",
+    "frontend/patches/125-guarded-screenshot-start.json",
+    "frontend/patches/126-introduction-controller.json",
+    "frontend/patches/130-introduction-profile.json",
+    "frontend/patches/131-introduction-restart.json",
+    "frontend/patches/132-introduction-hotkeys.json",
+    "frontend/patches/133-introduction-layout.json",
+    "frontend/patches/134-introduction-toolkit.json",
+    "frontend/patches/135-introduction-log-retention.json",
+    "frontend/patches/136-introduction-startup-update.json",
+    "frontend/patches/137-introduction-telemetry.json"
   ]
 }

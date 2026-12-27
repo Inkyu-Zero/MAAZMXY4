@@ -18,7 +18,6 @@ from urllib.parse import quote, urljoin
 import xml.etree.ElementTree as ET
 
 from bs4 import BeautifulSoup
-from PIL import Image
 import requests
 from catalog_links import add_catalog_links
 
@@ -135,6 +134,8 @@ def enrich(catalog, assets, wiki):
 
 
 def download_icons(icons, output, cache):
+    from PIL import Image
+
     cache.mkdir(parents=True, exist_ok=True)
     failures, manifest = [], []
     def download(item):

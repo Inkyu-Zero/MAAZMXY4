@@ -75,6 +75,11 @@ public sealed partial class ScriptStudioView
             HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto, VerticalAlignment = VerticalAlignment.Top };
         Grid.SetColumn(captureScroll, 2); layout.Children.Add(captureScroll);
+        if (_exampleOnly)
+        {
+            SetUpExampleLayout(layout, library, captureScroll);
+            return layout;
+        }
         var narrow = false;
         layout.SizeChanged += (_, _) =>
         {
@@ -112,9 +117,18 @@ public sealed partial class ScriptStudioView
             _documentActions.Add(rename);
             var tools = Wrap(Button("新建", NewScriptAsync), Button("新建文件夹", CreateFolderAsync, allowDuringTask: true), Button("导入…", ImportAsync), rename, _deleteFile, Button("刷新", RefreshLibraryAsync, allowDuringTask: true), _libraryCount);
             foreach (var button in tools.Children.OfType<Button>()) { button.Padding = new Thickness(10, 6); button.MinHeight = 32; }
+            if (_exampleOnly) tools.SizeChanged += (_, _) =>
+            {
+                foreach (var button in tools.Children.OfType<Button>())
+                {
+                    button.Padding = tools.Bounds.Width < 320 ? new Thickness(4) : new Thickness(10, 6);
+                    button.FontSize = tools.Bounds.Width < 320 ? 12 : 14;
+                }
+            };
             _libraryCount.VerticalAlignment = VerticalAlignment.Center; _libraryCount.Opacity = .6; _libraryCount.FontSize = 12;
             BuildBindingTarget();
             var commands = new StackPanel { Spacing = 5 };
+            if (_exampleOnly) commands.IsHitTestVisible = false;
             commands.Children.Add(tools);
             commands.Children.Add(_bindingTarget);
             pane.Children.Add(commands);
@@ -136,17 +150,23 @@ public sealed partial class ScriptStudioView
         var info = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
         info.Children.Add(new TextBlock { Text = item["name"]?.GetValue<string>(), FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
         var duration = (item["duration_ms"]?.GetValue<double>() ?? 0) / 1000;
-        info.Children.Add(new TextBlock { Text = $"{duration:0.#} 秒 · {item["event_count"]} 个事件" + (item["is_default"]?.GetValue<bool>() == true ? " · 默认脚本" : ""), FontSize = 11, Opacity = .6, TextTrimming = TextTrimming.CharacterEllipsis });
+        var example = item["default_id"]?.GetValue<string>() == "00000000-0000-4000-8000-000000000001"
+                      && item["name"]?.GetValue<string>() == "示例-移动与攻击";
+        var detail = _exampleOnly ? "仅供演示，不能刷关" : example ? "教学示例 · 仅供演示" : $"{duration:0.#} 秒 · {item["event_count"]} 个事件"
+            + (item["is_default"]?.GetValue<bool>() == true ? " · 默认脚本" : "");
+        info.Children.Add(new TextBlock { Text = detail, FontSize = 11, Opacity = example ? .85 : .6,
+            TextTrimming = TextTrimming.CharacterEllipsis });
         var error = item["error"]?.GetValue<string>();
         ToolTip.SetTip(info, string.IsNullOrEmpty(error) ? item["description"]?.GetValue<string>() : error);
         row.Children.Add(info);
-        WireScriptDrag(row, item, compact);
+        if (!_exampleOnly) WireScriptDrag(row, item, compact);
         if (compact) return row;
         var associations = item["bindings"]?.AsArray() ?? new JsonArray();
         var bind = Button(associations.Count == 0 ? "绑定任务…" : associations.Count == 1 ? associations[0]!["label"]!.GetValue<string>() : $"已绑定 {associations.Count} 个任务", () => Task.CompletedTask);
         bind.Name = "ScriptTaskBinding";
         bind.Content = new TextBlock { Text = bind.Content?.ToString(), TextTrimming = TextTrimming.CharacterEllipsis };
-        bind.Click += async (_, _) => await Run(async () => await ShowBindingFlyoutAsync(item, bind));
+        if (_exampleOnly) bind.Click += (_, _) => OpenExampleBinding(bind);
+        else bind.Click += async (_, _) => await Run(async () => await ShowBindingFlyoutAsync(item, bind));
         ToolTip.SetTip(bind, associations.Count == 0 ? "选择使用这份脚本的任务" : string.Join("\n", associations.Select(value => value?["label"]?.GetValue<string>())) + "\n单击修改绑定");
         bind.Padding = new Thickness(8, 5); bind.MinHeight = 30; bind.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(bind, 1); row.Children.Add(bind);
@@ -154,6 +174,12 @@ public sealed partial class ScriptStudioView
         edit.Padding = new Thickness(8, 5); edit.MinHeight = 30; edit.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(edit, 2); row.Children.Add(edit);
         var more = new Button { Content = "⋯", Padding = new Thickness(7, 4), MinHeight = 30, VerticalAlignment = VerticalAlignment.Center };
+        if (_exampleOnly)
+        {
+            Grid.SetColumn(more, 3); row.Children.Add(more);
+            ConfigureExampleRow(row, info, bind, edit, more);
+            return row;
+        }
         ToolTip.SetTip(more, "更多操作");
         var menu = new MenuFlyout();
         foreach (var action in new (string Label, Func<Task> Run)[] {
@@ -292,17 +318,8 @@ public sealed partial class ScriptStudioView
             return;
         }
         var revision = _bindingRevision;
-        var owner = TopLevel.GetTopLevel(anchor);
-        var content = new TaskBindingPicker(_availableTasks, filename, file["can_bind"]?.GetValue<bool>() == true,
-            Math.Clamp((owner?.ClientSize.Height ?? 740) - 360, 106, 300))
-        {
-            Width = Math.Clamp((owner?.ClientSize.Width ?? 450) - 84, 220, 376)
-        };
+        var (content, popup) = CreateBindingFlyout(anchor, _availableTasks, filename, file["can_bind"]?.GetValue<bool>() == true);
         if (_focusedTask is { } task) content.FilterByTask(task.Entry);
-        var popup = new Flyout { Content = Card(new ScrollViewer { Content = content,
-            MaxHeight = Math.Max(218, (owner?.ClientSize.Height ?? 740) - 84),
-            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled }),
-            Placement = PlacementMode.RightEdgeAlignedTop };
         var apply = Button("确定", async () =>
         {
             await _vm.Client.CallAsync("set_file_bindings", new JsonObject { ["file"] = filename,
@@ -315,6 +332,22 @@ public sealed partial class ScriptStudioView
         }, true);
         content.Children.Add(Wrap(apply, Button("取消", async () => { popup.Hide(); await Task.CompletedTask; })));
         popup.ShowAt(TopLevel.GetTopLevel(anchor) != null ? anchor : _library);
+    }
+
+    private static (TaskBindingPicker Picker, Flyout Popup) CreateBindingFlyout(Control anchor, JsonArray tasks,
+        string filename, bool canBind, bool exampleOnly = false)
+    {
+        var size = TopLevel.GetTopLevel(anchor)?.ClientSize ?? new Size(450, 740);
+        var picker = new TaskBindingPicker(tasks, filename, canBind, exampleOnly ? 66 : Math.Clamp(size.Height - 360, 106, 300),
+            compactExample: exampleOnly && (size.Height < 540 || size.Width < 420))
+        {
+            Width = Math.Clamp(size.Width - 84, 220, 376)
+        };
+        var popup = new Flyout { Content = Card(new ScrollViewer { Content = picker,
+            MaxHeight = Math.Max(218, size.Height - 84),
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled }),
+            Placement = PlacementMode.RightEdgeAlignedTop };
+        return (picker, popup);
     }
 
     private async Task NewScriptAsync()

@@ -16,18 +16,27 @@ public sealed class PageTourProgress
     private readonly bool _writable;
     private readonly bool _needsInitialization;
     public bool Automatic { get; }
+    // Only a fresh installation or an explicit reset opts into the binding exercise.
+    // Older clients also wrote automatic=true, even after the user skipped their tour.
+    public string? RequiredPage => Automatic && _state["introduction"]?.GetValue<string>() is "task_page" or "script_library" or "game_database"
+        ? _state["introduction"]!.GetValue<string>() : null;
+    public bool LastSaveSucceeded { get; private set; } = true;
 
-    public PageTourProgress(string? json, bool newInstallation, bool legacySeen, Action<string> save, Action<string> log)
+    public PageTourProgress(string? json, bool newInstallation, bool legacySeen, Action<string> save, Action<string> log,
+        bool allowIntroduction = true)
     {
         _save = save; _log = log;
         _needsInitialization = string.IsNullOrWhiteSpace(json);
         try
         {
-            _state = string.IsNullOrWhiteSpace(json)
-                ? new JsonObject { ["version"] = 1, ["automatic"] = newInstallation && !legacySeen, ["pages"] = new JsonObject() }
-                : JsonNode.Parse(json) as JsonObject ?? throw new FormatException("引导记录不是对象。");
+            var enroll = newInstallation && !legacySeen;
+            _state = _needsInitialization
+                ? new JsonObject { ["version"] = 1, ["automatic"] = enroll, ["introduction"] = enroll ? "task_page" : "completed", ["pages"] = new JsonObject() }
+                : JsonNode.Parse(json!) as JsonObject ?? throw new FormatException("引导记录不是对象。");
             _writable = _state["version"]?.GetValue<int>() == 1 && _state["pages"] is JsonObject;
-            Automatic = _writable && _state["automatic"]?.GetValue<bool>() == true;
+            Automatic = _writable && _state["automatic"]?.GetValue<bool>() == true &&
+                (allowIntroduction || _state["introduction"]?.GetValue<string>() == "completed") &&
+                _state["introduction"]?.GetValue<string>() is "task_page" or "script_library" or "game_database" or "completed";
         }
         catch (Exception error)
         {
@@ -44,6 +53,8 @@ public sealed class PageTourProgress
         if (steps.Count == 0) return null;
         if (replay) return 0;
         if (!Automatic) return null;
+        // Adding a chapter must not reopen the introduction on an upgraded installation.
+        if (RequiredPage == null && page is "task_page" or "script_library" or "game_database") return null;
         try
         {
             var node = _state["pages"]?[page];
@@ -51,6 +62,17 @@ public sealed class PageTourProgress
             if (node is not JsonObject record) return null;
             if (record["version"]?.GetValue<int>() != 1 || record["status"]?.GetValue<string>() != "reading") return null;
             var id = record["step"]?.GetValue<string>();
+            // Combined lessons retain a meaningful resume point, including after binding.
+            id = (page, id) switch
+            {
+                ("task_page", "connection") => "game_management",
+                ("task_page", "task_settings") => "task_list",
+                ("script_library", "record_countdown") => "record_window",
+                ("script_library", "record_pause") => "record_stop",
+                ("script_library", "record_discard") => "record_double_discard",
+                ("game_database", "database_category") => "database_search",
+                _ => id
+            };
             for (var i = 0; i < steps.Count; i++) if (steps[i] == id) return i;
             return 0; // A removed step resumes at the start, never at an unrelated array offset.
         }
@@ -64,13 +86,26 @@ public sealed class PageTourProgress
         if (pages[page] != null && pages[page] is not JsonObject) return;
         if (pages[page] is not JsonObject record) { record = new JsonObject(); pages[page] = record; }
         record["version"] = 1; record["status"] = status; record["step"] = step;
+        var advance = status == "completed" && page == RequiredPage;
+        if (advance)
+            _state["introduction"] = page switch
+            {
+                "task_page" => "script_library",
+                "script_library" => "game_database",
+                _ => "completed"
+            };
         Persist();
+        if (advance && !LastSaveSucceeded)
+        {
+            _state["introduction"] = page;
+            record["status"] = "reading";
+        }
     }
 
     private void Persist()
     {
-        try { _save(_state.ToJsonString()); }
-        catch (Exception error) { _log("引导进度未保存：" + error.Message); }
+        try { _save(_state.ToJsonString()); LastSaveSucceeded = true; }
+        catch (Exception error) { LastSaveSucceeded = false; _log($"引导进度未保存（{error.GetType().Name}）：{error.Message}"); }
     }
 
     public static string ResetPages(string? json, IEnumerable<string> pages)
@@ -78,7 +113,7 @@ public sealed class PageTourProgress
         JsonObject state;
         try { state = JsonNode.Parse(json ?? "{}") as JsonObject ?? new JsonObject(); }
         catch { state = new JsonObject(); }
-        state["version"] = 1; state["automatic"] = true;
+        state["version"] = 1; state["automatic"] = true; state["introduction"] = "task_page";
         if (state["pages"] is not JsonObject records) { records = new JsonObject(); state["pages"] = records; }
         foreach (var page in pages)
         {

@@ -1,0 +1,35 @@
+{
+  "path": "MFAAvalonia/ViewModels/Pages/TaskQueueViewModel.cs",
+  "steps": [
+    {
+      "description": "Switching from the empty profile to the interface controller must not launch a device scan on either side of the introduction.",
+      "find": "        if (!ConfigurationManager.IsSwitching)\n        {\n            Refresh();\n        }",
+      "replace": "        if (!ConfigurationManager.IsSwitching && !MFAAvalonia.Services.IntroductionSession.SkipAutomaticStartup)\n        {\n            Refresh();\n        }"
+    },
+    {
+      "description": "Disable device-selection side effects only in the isolated session. Manual selection works immediately after restart.",
+      "find": "        if (!_suppressAutoConnect\n            && !_isSyncing",
+      "replace": "        if (!MFAAvalonia.Services.IntroductionSession.IsActive\n            && !_suppressAutoConnect\n            && !_isSyncing"
+    },
+    {
+      "description": "Do not run a manual refresh while teaching.",
+      "find": "    private void Refresh()\n    {",
+      "replace": "    private void Refresh()\n    {\n        if (MFAAvalonia.Services.IntroductionSession.IsActive) return;"
+    },
+    {
+      "description": "Do not reconnect from a shortcut or menu while teaching.",
+      "find": "    private async Task Reconnect()\n    {",
+      "replace": "    private async Task Reconnect()\n    {\n        if (MFAAvalonia.Services.IntroductionSession.IsActive) return;"
+    },
+    {
+      "description": "Block background device discovery from a configuration reload in the lesson.",
+      "find": "    public void TryReadAdbDeviceFromConfig(bool inTask = true, bool refresh = false, bool allowAutoDetect = true, bool showToast = true, bool strictLaunchTarget = false)\n    {",
+      "replace": "    public void TryReadAdbDeviceFromConfig(bool inTask = true, bool refresh = false, bool allowAutoDetect = true, bool showToast = true, bool strictLaunchTarget = false)\n    {\n        if (MFAAvalonia.Services.IntroductionSession.IsActive) return;"
+    },
+    {
+      "description": "The demonstration script must not enumerate real desktop windows.",
+      "find": "        if (CurrentController != MaaControllerTypes.Win32) return Array.Empty<DesktopWindowInfo>();",
+      "replace": "        if (MFAAvalonia.Services.IntroductionSession.IsActive || CurrentController != MaaControllerTypes.Win32)\n            return Array.Empty<DesktopWindowInfo>();"
+    }
+  ]
+}

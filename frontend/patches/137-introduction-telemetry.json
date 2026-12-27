@@ -1,0 +1,15 @@
+{
+  "path": "MFAAvalonia/Helper/TelemetryService.cs",
+  "steps": [
+    {
+      "description": "Do not use the original profile or the temporary profile's defaults for telemetry.",
+      "find": "    public static void InitializeBootstrapFromInterface(string dataRoot)\n    {",
+      "replace": "    public static void InitializeBootstrapFromInterface(string dataRoot)\n    {\n        if (MFAAvalonia.Services.IntroductionSession.IsActive) return;"
+    },
+    {
+      "description": "Do not use the original profile or the temporary profile's defaults for telemetry.",
+      "find": "    public static void InitializeFromInterface()\n    {",
+      "replace": "    public static void InitializeFromInterface()\n    {\n        if (MFAAvalonia.Services.IntroductionSession.IsActive) return;"
+    }
+  ]
+}

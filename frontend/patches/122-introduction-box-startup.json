@@ -1,0 +1,15 @@
+{
+  "path": "MFAAvalonia/Extensions/MaaFW/MaaProcessorManager.cs",
+  "steps": [
+    {
+      "description": "Keep instance and task loading intact. Do not start the box for an introduction or its return to the main UI.",
+      "find": "        MFAAvalonia.Services.GameManagementService.TryAutoStartOnce(Current);",
+      "replace": "        if (!MFAAvalonia.Services.IntroductionSession.SkipAutomaticStartup)\n            MFAAvalonia.Services.GameManagementService.TryAutoStartOnce(Current);"
+    },
+    {
+      "description": "Lazy loading may initialize other instances, but must not probe windows during the introduction.",
+      "find": "    private static void WarmupConnectionSelection(MaaProcessor? processor)\n    {",
+      "replace": "    private static void WarmupConnectionSelection(MaaProcessor? processor)\n    {\n        if (MFAAvalonia.Services.IntroductionSession.SkipAutomaticStartup) return;"
+    }
+  ]
+}

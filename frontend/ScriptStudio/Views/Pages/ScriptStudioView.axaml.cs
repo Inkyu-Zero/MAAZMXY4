@@ -72,9 +72,12 @@ public sealed partial class ScriptStudioView : UserControl
     private GridLength _inspectorWidth = new(320);
     private string _inspectorBaseline = "";
 
-    public ScriptStudioView(ScriptStudioViewModel viewModel)
+    public ScriptStudioView(ScriptStudioViewModel viewModel) : this(viewModel, false) { }
+
+    private ScriptStudioView(ScriptStudioViewModel viewModel, bool exampleOnly)
     {
-        _vm = viewModel; DataContext = viewModel; Focusable = true; PlayerUi.Apply(this);
+        _exampleOnly = exampleOnly;
+        _vm = viewModel; DataContext = exampleOnly ? null : viewModel; Focusable = true; PlayerUi.Apply(this);
         _save = Button("保存", SaveAsync, true);
         _record = Button("开始录制", StartRecordingAsync, true);
         _pause = Button("暂停", async () => RenderCapture(await _vm.Client.CallAsync(_state == "paused" ? "capture_resume" : "capture_pause")));
@@ -103,6 +106,8 @@ public sealed partial class ScriptStudioView : UserControl
         _undo = IconButton(1, "撤销（Ctrl+Z）", async () => { if (await EnsureInspectorAsync()) await _vm.ChangeAsync("undo"); }, false);
         _redo = IconButton(2, "重做（Ctrl+Shift+Z）", async () => { if (await EnsureInspectorAsync()) await _vm.ChangeAsync("redo"); }, false);
         BuildPage();
+        // The tour uses the real controls but never subscribes to the editor, OS or service.
+        if (exampleOnly) { SetUpLibraryExample(); return; }
         WireLibrarySelection(_library);
         WireLibrarySelection(_editorLibrary);
         WireFilter(_editorSearch, _editorLibrary, _editorDelay);
@@ -171,6 +176,7 @@ public sealed partial class ScriptStudioView : UserControl
         DetachedFromVisualTree += (_, _) =>
         {
             _attached = false;
+            EndBindingLesson();
             _saveAfterEdit = null;
             _libraryDelay.Stop(); _editorDelay.Stop();
             if (!_vm.Capturing) _poll.Stop();
@@ -185,18 +191,23 @@ public sealed partial class ScriptStudioView : UserControl
                 _owner = owner;
                 if (_owner != null) _owner.Closing += OnClosing;
             }
-            if (!_initialized)
-            {
-                await Run(async () =>
-                {
-                    RefreshWindows(); await RefreshLibraryAsync();
-                    _initialized = true;
-                }, allowDuringTask: true);
-            }
-            else { FilterLibrary(); UpdateBindingTarget(); }
-            if (_attached || _vm.Capturing) _poll.Start();
+            if (!InLibraryTour) await ActivateLibraryAsync();
         };
         AddHandler(KeyDownEvent, OnShortcut, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+    }
+
+    private async Task ActivateLibraryAsync()
+    {
+        if (!_initialized)
+        {
+            await Run(async () =>
+            {
+                RefreshWindows(); await RefreshLibraryAsync();
+                _initialized = true;
+            }, allowDuringTask: true);
+        }
+        else { FilterLibrary(); UpdateBindingTarget(); }
+        if ((_attached && !InLibraryTour) || _vm.Capturing) _poll.Start();
     }
 
     private void BuildPage()
@@ -215,7 +226,7 @@ public sealed partial class ScriptStudioView : UserControl
         var saveAs = Button("另存为…", SaveAsAsync); _documentActions.Add(saveAs); actions.Children.Add(saveAs);
         Grid.SetColumn(actions, 1); header.Children.Add(actions); page.Children.Add(header);
         _tabs.Items.Add(new TabItem { Header = "脚本库与录制", Content = BuildLibraryTab() });
-        _tabs.Items.Add(new TabItem { Header = "时间轴编辑", Content = BuildEditorTab() });
+        _tabs.Items.Add(new TabItem { Header = "时间轴编辑", IsEnabled = !_exampleOnly, Content = _exampleOnly ? null : BuildEditorTab() });
         Grid.SetRow(_tabs, 1); page.Children.Add(_tabs);
         _status.Text = "双击脚本进入编辑；在脚本行中设置任务绑定。";
         _status.FontSize = 12; _status.TextWrapping = TextWrapping.Wrap; _status.Opacity = .75;
@@ -247,7 +258,7 @@ public sealed partial class ScriptStudioView : UserControl
     private static long Milliseconds(NumericUpDown field) => (long)Math.Round((field.Value ?? 0) * 1000);
     private async Task Run(Func<Task> action, bool allowDuringTask = false)
     {
-        if (_busy) return;
+        if (_busy || _exampleOnly || InLibraryTour) return;
         if (!allowDuringTask && MaaProcessor.Processors.Any(p => p.IsTaskRunActive))
         { _status.Text = RunningHint; return; }
         _busy = true; UpdateControls();
@@ -641,7 +652,7 @@ public sealed partial class ScriptStudioView : UserControl
     }
     private async void OnShortcut(object? sender, KeyEventArgs e)
     {
-        if (_vm.Capturing) return;
+        if (InLibraryTour || _vm.Capturing) return;
         var typing = e.Source is TextBox || e.Source is Control field && field.GetVisualAncestors().OfType<TextBox>().Any();
         if (!typing && _tabs.SelectedIndex == 1 && e.Key == Key.Delete) { e.Handled = true; await Run(DeleteAsync); return; }
         if (!typing && _tabs.SelectedIndex == 1 && e.Key == Key.A && e.KeyModifiers.HasFlag(KeyModifiers.Control))
@@ -705,6 +716,7 @@ public sealed partial class ScriptStudioView : UserControl
         if (_vm.Capturing || HasChanges)
         {
             e.Cancel = true;
+            if (InLibraryTour) LeaveLibraryTour(loadIfAttached: false);
             await Run(async () =>
             {
                 if (_vm.Capturing) await FinishRecordingAsync();

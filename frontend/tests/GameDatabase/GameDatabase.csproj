@@ -12,8 +12,10 @@
     <PackageReference Include="Avalonia.Headless" Version="11.3.12" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.12" />
     <PackageReference Include="Avalonia.Skia" Version="11.3.12" />
+    <PackageReference Include="SkiaSharp" Version="3.119.1" />
     <Compile Include="../../ScriptStudio/Services/GameDatabaseCatalog.cs" Link="GameDatabaseCatalog.cs" />
     <Compile Include="../../ScriptStudio/ViewModels/Pages/GameDatabaseViewModel.cs" Link="GameDatabaseViewModel.cs" />
     <Compile Include="../../ScriptStudio/Views/Pages/GameDatabaseView.cs" Link="GameDatabaseView.cs" />
+    <Compile Include="../../ScriptStudio/Views/Pages/GameDatabaseView.*.cs" Link="%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

@@ -1,0 +1,6 @@
+{
+  "description": "Keep global hotkeys inactive for the demonstration.",
+  "path": "MFAAvalonia/App.axaml.cs",
+  "find": "            GlobalHotkeyService.Initialize();",
+  "replace": "            if (!MFAAvalonia.Services.IntroductionSession.IsActive) GlobalHotkeyService.Initialize();"
+}

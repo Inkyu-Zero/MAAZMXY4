@@ -16,6 +16,11 @@
     <Compile Include="../../ScriptStudio/Controls/*.cs" Link="Controls/%(Filename)%(Extension)" />
     <Compile Include="../../ScriptStudio/Services/StudioCapturePresentation.cs" Link="StudioCapturePresentation.cs" />
     <Compile Include="../../ScriptStudio/Services/StudioWindows.cs" Link="StudioWindows.cs" />
+    <Compile Include="../../ScriptStudio/Services/PageTourCatalog.cs" Link="PageTourCatalog.cs" />
+    <Compile Include="../../ScriptStudio/Services/PageTourHost.cs" Link="PageTourHost.cs" />
+    <Compile Include="../../ScriptStudio/Services/PageTourProgress.cs" Link="PageTourProgress.cs" />
+    <Compile Include="../../ScriptStudio/Views/UserControls/TeachingTipOverlay.axaml.cs" Link="TeachingTipOverlay.axaml.cs" />
+    <AvaloniaResource Include="../../ScriptStudio/Views/UserControls/TeachingTipOverlay.axaml" Link="TeachingTipOverlay.axaml" />
     <AvaloniaResource Include="../../ScriptStudio/Assets/studio-toolbar-solid.png" Link="Assets/studio-toolbar-solid.png" />
   </ItemGroup>
 </Project>
