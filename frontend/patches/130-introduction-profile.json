@@ -1,0 +1,16 @@
+{
+  "description": "Use a clean config, appsettings and instance directory before the first host singleton is created.",
+  "path": "MFAAvalonia/Helper/AppPaths.cs",
+  "steps": [
+    {
+      "description": "Redirect early settings lookups, including those before AppPaths.Initialize.",
+      "find": "public static string ConfigDirectory => string.IsNullOrWhiteSpace(_configDirectory)\n        ? Path.Combine(InstallRoot, \"config\")\n        : _configDirectory;",
+      "replace": "public static string ConfigDirectory => MFAAvalonia.Services.IntroductionSession.ConfigDirectory ?? (string.IsNullOrWhiteSpace(_configDirectory)\n        ? Path.Combine(InstallRoot, \"config\")\n        : _configDirectory);"
+    },
+    {
+      "description": "Avoid testing write permissions inside the user's regular profile.",
+      "find": "        _configDirectory = ResolveConfigDirectory();",
+      "replace": "        _configDirectory = MFAAvalonia.Services.IntroductionSession.ConfigDirectory ?? ResolveConfigDirectory();"
+    }
+  ]
+}

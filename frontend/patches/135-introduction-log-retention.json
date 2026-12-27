@@ -1,0 +1,6 @@
+{
+  "description": "Temporary profile defaults must not expire the user's logs.",
+  "path": "MFAAvalonia/Helper/LoggerHelper.cs",
+  "find": "        MFAAvalonia.Services.LogRetention.Start(AppPaths.DataRoot);",
+  "replace": "        if (!MFAAvalonia.Services.IntroductionSession.IsActive) MFAAvalonia.Services.LogRetention.Start(AppPaths.DataRoot);"
+}

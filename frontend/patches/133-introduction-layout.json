@@ -1,0 +1,6 @@
+{
+  "description": "Ignore and preserve the user's dashboard layout during the introduction.",
+  "path": "MFAAvalonia/Views/UserControls/Dashboard/DashboardCardGrid.cs",
+  "find": "    private bool TryGetResourceLayoutPath(out string layoutPath, bool forWrite)\n    {\n        layoutPath = string.Empty;",
+  "replace": "    private bool TryGetResourceLayoutPath(out string layoutPath, bool forWrite)\n    {\n        layoutPath = string.Empty;\n        if (MFAAvalonia.Services.IntroductionSession.IsActive) return false;"
+}

@@ -12,6 +12,7 @@
     <PackageReference Include="Avalonia.Skia" Version="11.3.12" />
     <PackageReference Include="SkiaSharp" Version="3.119.1" />
     <Compile Include="../../ScriptStudio/Services/PageTourProgress.cs" Link="PageTourProgress.cs" />
+    <Compile Include="../../ScriptStudio/Services/IntroductionSession.cs" Link="IntroductionSession.cs" />
     <Compile Include="../../ScriptStudio/Services/PageTourConfiguration.cs" Link="PageTourConfiguration.cs" />
     <Compile Include="../../ScriptStudio/Services/PageTourCatalog.cs" Link="PageTourCatalog.cs" />
     <Compile Include="../../ScriptStudio/Services/PageTourHost.cs" Link="PageTourHost.cs" />

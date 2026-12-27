@@ -9,47 +9,59 @@ public static class PageTourCatalog
 {
     public static IReadOnlyList<(string Id, string Label)> Pages { get; } = new[]
     {
-        ("task_page", "任务页介绍"), ("script_library", "脚本库与录制"),
+        ("task_page", "任务页介绍"), ("script_library", "脚本绑定与录制"), ("game_database", "游戏百科"),
         ("timeline_editor", "时间轴编辑"), ("version_transfer", "备份与升级")
     };
 
-    public static IReadOnlyList<TutorialStep> Steps(string page, Func<string, Control?> find)
+    public static IReadOnlyList<TutorialStep> Steps(string page, Func<string, Control?> find,
+        Func<Action, Control>? beginBinding = null, Action? endBinding = null, Func<object?, bool>? ownsBindingInput = null)
     {
         TutorialStep Step(string id, string title, string text, TipPlacement placement = TipPlacement.Bottom) => new()
-        { Id = id, Title = title, Description = () => text, FindTarget = () => find(id), PreferredPlacement = placement };
+        {
+            Id = id, Title = title, Description = text, FindTarget = () => find(id), PreferredPlacement = placement,
+            BeginExercise = id == "binding" ? beginBinding : null, EndExercise = id == "binding" ? endBinding : null,
+            OwnsExerciseInput = id == "binding" ? ownsBindingInput : null
+        };
 
         return page switch
         {
             "task_page" => new[]
             {
-                Step("connection", "连接游戏窗口", "选择你正在使用的造梦盒子窗口，然后连接。连接后核对预览画面，并保持游戏窗口非最小化。"),
-                Step("task_list", "选择任务", "勾选任务决定运行哪些内容；点击任务名称查看设置。“＋”可以添加更多可用任务。", TipPlacement.Right),
-                Step("task_settings", "调整任务设置", "在这里设置轮数、挂机等选项，并展开“使用说明”查看准备要求。需要战斗脚本的任务，请先到“脚本工具”录制并绑定。", TipPlacement.Left),
-                Step("game_management", "管理游戏", "这里可以“启动并连接盒子”、重启或关闭盒子，并设置三项自动维护。展开高级设置可更改盒子绑定；挂机在任务设置中调整。", TipPlacement.Left),
-                Step("run_stop", "开始与停止", "准备好后，从这里启动任务队列。需要中止运行时，再点击停止。"),
-                Step("logs", "查看运行情况", "这里显示任务进展和停止原因。遇到问题时，先查看最近的提示，也可以导出日志帮助排查。", TipPlacement.Top)
+                Step("welcome", "认识小助手", "先了解任务设置，再用示例练习**绑定脚本**，最后看看游戏百科。全程**无需打开游戏**，完成后助手会重启并载入个人配置。"),
+                Step("game_management", "启动并连接游戏", "平时点**启动并连接盒子**打开游戏。如果同时开了多个盒子，请在窗口列表里选中**要操作的窗口**。", TipPlacement.Left),
+                Step("live_view", "核对角色", "在**实时视图**里核对角色和当前画面。任务运行时请保持游戏窗口可见，**不要最小化**。", TipPlacement.Left),
+                Step("task_list", "添加和设置任务", "点**＋**添加任务，勾选要执行的项目。点**任务名称**打开设置，先展开**使用说明**，看看要提前准备什么。", TipPlacement.Right),
+                Step("rounds", "战败后怎么处理", "在**执行方式**设置刷取次数。开启**战败后在游戏内重试**，助手会先返回地图再进关，战败不计次。选**挂机模式**会自动开启重试，刷取和重试都不限次数。", TipPlacement.Left),
+                Step("run_stop", "开始与停止", "确认勾选和设置后，点**开始任务**运行。想提前结束时，点同一位置的**停止任务**。"),
+                Step("logs", "遇到问题怎么办", "先在日志中查看**停止原因**。需要反馈时，点**导出日志**，选择是否附带系统信息，再保存诊断包。", TipPlacement.Top)
             },
             "script_library" => new[]
             {
-                Step("library", "管理脚本", "保存的脚本都在这里，可以打开、复制或管理。自带示例用于了解格式，实际刷关需要适合自己的战斗录制。", TipPlacement.Right),
-                Step("recording", "录制操作", "选择窗口并开始录制，倒计时结束前切回游戏。F9 停录，F10 停录并保存；失去焦点会暂停录制。", TipPlacement.Left),
-                new TutorialStep { Id = "binding", Title = "绑定任务", FindTarget = () => find("binding"),
-                    Description = () => find("binding")?.Name == "ScriptTaskBinding"
-                        ? "保存脚本后，在这里指定哪些任务使用它。绑定前请核对任务名称。"
-                        : "保存脚本后，每行会提供任务绑定入口。绑定表示这个任务使用哪份脚本。" },
-                Step("editor_tab", "编辑录制", "需要调整按键、等待时间或鼠标操作时，可以进入时间轴编辑。")
+                Step("library", "脚本需要自备", "这里可以管理自己录制或导入的脚本。**MAA 不提供脚本**，这条教学示例**仅供演示**，不能刷关。", TipPlacement.Bottom),
+                Step("binding", "练习绑定", "点**绑定任务**，勾选**教学任务左侧的方框**，再点**确定**。"),
+                Step("bound", "绑定后怎么设置", "**本次练习不会保存**。刷主线时，把自己的脚本绑定到关卡，选**仅替换回放，保留流程**。\n回到任务页点关卡名称，在**战败处理**里开启重试，战败后会先返回地图再进关。也可在**执行方式**里选**挂机模式**，不限次数地刷取和重试。"),
+                Step("record_window", "从关内开始录", "这里只作介绍，**无需实际录制**。保留主线流程时，助手会自动进关，**不用录制进关**。平时先在游戏里进入关卡，再选对**游戏窗口**，设好**开始前倒计时**。", TipPlacement.Top),
+                Step("record_start", "要不要录下退关操作", "点**开始录制**，在倒计时结束前切回游戏。任务设置里的**录制内容是否包含返回地图**要和脚本一致。\n只录战斗选**否**，由助手退关。\n录到返回地图选**是**，由脚本退关。", TipPlacement.Left),
+                Step("record_stop", "暂停、编辑与保存", "切出游戏会自动暂停。按 **F8** 暂停或继续，继续时有 3 秒切回游戏。点**停止并编辑**或按 **F9** 进入时间轴，按 **F10** 停止并保存。", TipPlacement.Top),
+                Step("record_double_discard", "放弃录制与防误触", "点**放弃本次录制**会丢弃这次操作，**不保存草稿**。担心误点，可以勾选**双击放弃本次录制**，录制区的放弃按钮就需要双击。", TipPlacement.Top)
+            },
+            "game_database" => new[]
+            {
+                Step("database_search", "搜索游戏百科", "可以搜**名称、地点或技能**。用空格组合关键词，例如**魔音幽谷 五音**。结果太多时，再按分类和子类筛选。"),
+                Step("database_results", "浏览条目", "未输入关键词时，优先显示**最近发布的图鉴**。点条目查看详情，用列表上方的箭头翻页。点配方里的**材料链接**可查看获取方式，再点返回箭头回到配方。", TipPlacement.Right),
+                Step("database_details", "快速查阅详情", "点顶部的**技能、属性或来源**可以直接跳转。部分 Boss 还有**行为树**，展开分支就能查看出招条件和应对方法。点**概览**回到开头。", TipPlacement.Bottom)
             },
             "timeline_editor" => new[]
             {
-                Step("timeline", "查看录制动作", "这里按时间排列录制动作，可以选择操作并调整位置或时长。", TipPlacement.Top),
-                Step("inspector", "修改操作参数", "选中操作后，在这里修改具体参数，并应用更改。", TipPlacement.Left),
-                Step("save_undo", "保存与撤销", "修改后记得保存。操作有误时可以撤销；另存为新脚本后，需要重新选择任务绑定。")
+                Step("timeline", "调整动作", "在**时间轴**上调整动作位置和时长。", TipPlacement.Top),
+                Step("inspector", "修改参数", "选中动作，修改参数后点**应用**。", TipPlacement.Left),
+                Step("save_undo", "保存更改", "修改后记得**保存**。另存为新脚本需**重新绑定**。")
             },
             "version_transfer" => new[]
             {
-                Step("version", "查看版本", "在这里查看版本和手动升级说明。升级使用完整客户端包，个人备份 ZIP 用于迁移自己的数据。"),
-                Step("export_backup", "备份个人数据", "更换电脑或迁移安装位置前，可以导出个人配置与录制脚本备份。"),
-                Step("import_backup", "恢复个人数据", "选择个人备份 ZIP 后，先检查恢复预览。确认后的恢复会在下次启动读取配置前处理。")
+                Step("version", "手动升级", "升级请使用**完整客户端包**。"),
+                Step("export_backup", "迁移数据", "换电脑前，先**导出个人备份**。"),
+                Step("import_backup", "恢复数据", "核对**恢复预览**，确认后**重启**生效。")
             },
             _ => Array.Empty<TutorialStep>()
         };

@@ -28,6 +28,6 @@ public sealed class PageTourResetView : UserControl
     }
 
     private void Refresh() => _status.Text = PageTourConfiguration.IsResetPending
-        ? "已安排重置，重启小助手后生效。"
-        : "重启小助手后，各页面首次进入时会重新显示教程。";
+        ? "下次启动进入教学。完成后助手会重启并载入个人配置。"
+        : "下次启动重看教程并练习绑定，无需打开游戏。";
 }

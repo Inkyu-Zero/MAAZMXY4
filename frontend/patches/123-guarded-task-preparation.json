@@ -1,0 +1,20 @@
+{
+  "path": "MFAAvalonia/Extensions/MaaFW/MaaProcessor.cs",
+  "steps": [
+    {
+      "description": "Admit the run before making any preparation visible to the queue and its IsRunning observers.",
+      "find": "    public void Start(bool onlyStart = false, bool checkUpdate = false)\n    {\n        if (!TryBeginTaskRun())\n        {\n            LoggerHelper.Info(\"任务启动请求已忽略：当前已有任务链正在启动或运行。\");\n            return;\n        }\n        EnqueueCommand(() => StartInternal(null, onlyStart, checkUpdate));\n    }\n\n    public void Start(List<DragItemViewModel> dragItemViewModels, bool onlyStart = false, bool checkUpdate = false, bool ignoreCheckedState = false)\n    {\n        if (!TryBeginTaskRun())\n        {\n            LoggerHelper.Info(\"任务启动请求已忽略：当前已有任务链正在启动或运行。\");\n            return;\n        }\n        EnqueueCommand(() => StartInternal(dragItemViewModels, onlyStart, checkUpdate, ignoreCheckedState));\n    }\n\n    private Task StartInternal(List<DragItemViewModel>? dragItemViewModels, bool onlyStart, bool checkUpdate, bool ignoreCheckedState = false)",
+      "replace": "    public void Start(bool onlyStart = false, bool checkUpdate = false) =>\n        StartWithPreparation(onlyStart, checkUpdate);\n\n    internal void StartWithPreparation(bool onlyStart, bool checkUpdate, params MFATask[] preparation)\n    {\n        if (TryBeginTaskRun())\n            EnqueueCommand(() => StartInternal(null, onlyStart, checkUpdate, preparation: preparation));\n    }\n\n    public void Start(List<DragItemViewModel> dragItemViewModels, bool onlyStart = false, bool checkUpdate = false, bool ignoreCheckedState = false)\n    {\n        if (TryBeginTaskRun())\n            EnqueueCommand(() => StartInternal(dragItemViewModels, onlyStart, checkUpdate, ignoreCheckedState));\n    }\n\n    private Task StartInternal(List<DragItemViewModel>? dragItemViewModels, bool onlyStart, bool checkUpdate,\n        bool ignoreCheckedState = false, MFATask[]? preparation = null)"
+    },
+    {
+      "description": "Only the admitted and initialized owner can publish its preparation, in request order.",
+      "find": "            _ = RunTaskChainAsync(tasks, onlyStart, checkUpdate);",
+      "replace": "            if (preparation != null)\n                foreach (var task in preparation)\n                    TaskQueue.Enqueue(task);\n            _ = RunTaskChainAsync(tasks, onlyStart, checkUpdate);"
+    },
+    {
+      "description": "Report a busy task chain only if another run owns it. A denied introduction or recording already has its own message.",
+      "find": "            if (Interlocked.CompareExchange(ref _isTaskRunActive, 1, 0) != 0)\n                return false;",
+      "replace": "            if (Interlocked.CompareExchange(ref _isTaskRunActive, 1, 0) != 0)\n            {\n                LoggerHelper.Info(\"任务启动请求已忽略：当前已有任务链正在启动或运行。\");\n                return false;\n            }"
+    }
+  ]
+}

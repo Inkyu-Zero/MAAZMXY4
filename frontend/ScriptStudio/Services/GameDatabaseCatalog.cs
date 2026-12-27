@@ -122,10 +122,13 @@ public sealed class GameDatabaseCatalog
     public GameDatabaseEntry[] Search(string? query, string category = "全部", string subtype = "全部")
     {
         var terms = (query ?? "").Trim().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        return Entries.Where(e => (category == "全部" || e.Category == category)
+        var matches = Entries.Where(e => (category == "全部" || e.Category == category)
             && (subtype == "全部" || e.Subtype == subtype)
-            && terms.All(t => e.SearchText.Contains(t, StringComparison.OrdinalIgnoreCase)))
-            .OrderByDescending(e => string.Equals(e.Name, query?.Trim(), StringComparison.OrdinalIgnoreCase))
-            .ThenBy(e => e.Name, StringComparer.Ordinal).ToArray();
+            && terms.All(t => e.SearchText.Contains(t, StringComparison.OrdinalIgnoreCase)));
+        // Official publication dates are stored in sortable yy-MM-dd form.
+        var ordered = terms.Length == 0
+            ? matches.OrderByDescending(e => e.Published, StringComparer.Ordinal)
+            : matches.OrderByDescending(e => string.Equals(e.Name, query?.Trim(), StringComparison.OrdinalIgnoreCase));
+        return ordered.ThenBy(e => e.Name, StringComparer.Ordinal).ToArray();
     }
 }

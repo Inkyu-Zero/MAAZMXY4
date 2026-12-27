@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Polygon = Avalonia.Controls.Shapes.Polygon;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -25,7 +26,8 @@ internal static class Program
         Action[] tests = [ProgressCompatibility, StableResumeAndUnknownFields, MalformedRecordsAndWriteFailure, FreshInstallEvidence,
             ConfigScopeFence, PageLifecycleAndInstanceScope, BusyVisitAndMidTour, StepButtonsAreExplanations,
             MissingTargetsAndNarrowLayout, PointerAndKeyboardPassThrough, PendingReplayAndUnload, ReplayOnlySelectedPage, BusyBeforeDeferredFocus, UserNavigationCancelsReplay, ThemeAndScaledTargets, ResetWaitsForRestart, ConnectionCompletionKeepsTutorial,
-            NotificationAndModalLifetime, DeferredConnectionEntryAndCancellation];
+            NotificationAndModalLifetime, DeferredConnectionEntryAndCancellation,
+            UpgradeDoesNotEnroll, GuidedBindingAndResume, CompactEmphasis, CombinedLessonsResume, IsolatedStartupAndReturn];
         var failures = 0;
         foreach (var test in tests)
             try { test(); Console.WriteLine("PASS " + test.Method.Name); }
@@ -45,10 +47,115 @@ internal static class Program
         Check(Progress(legacy: true).StartIndex("task_page", Steps, false) == null, "Even a false legacy key means existing configuration");
         Check(Progress(fresh: false).StartIndex("task_page", Steps, true) == 0, "Existing users retain replay");
     }
+    private static void UpgradeDoesNotEnroll()
+    {
+        var completed = Progress("""{"version":1,"automatic":true,"introduction":"completed","pages":{}}""", fresh:false);
+        Check(completed.RequiredPage == null && completed.StartIndex("game_database", Steps, false) == null,
+            "An additional chapter does not reopen a completed tour after upgrade");
+        foreach (var pages in new[] { "{}", """{"task_page":{"status":"skipped","version":1}}""",
+            """{"task_page":{"status":"reading","step":"logs","version":1}}""" })
+        {
+            var legacy = "{\"version\":1,\"automatic\":true,\"pages\":" + pages + "}";
+            var writes = 0;
+            var p = Progress(legacy, fresh: false, save: _ => writes++);
+            p.Initialize();
+            Check(writes == 0 && !p.Automatic && p.RequiredPage == null, "Upgrading the previous tour never changes enrollment");
+            foreach (var page in PageTourCatalog.Pages)
+                Check(p.StartIndex(page.Id, Steps, false) == null && p.StartIndex(page.Id, Steps, true) == 0,
+                    "Unseen pages on old installations are manual only");
+            Check(Progress(PageTourProgress.ResetPages(legacy, PageTourCatalog.Pages.Select(i => i.Id)), fresh: false).RequiredPage == "task_page",
+                "Only an explicit reset on an upgraded installation enrolls it");
+        }
+    }
+
+    private static void GuidedBindingAndResume()
+    {
+        string saved;
+        using (var f = new Fixture(guided:true))
+        {
+            Check(f.Overlay.IsRequired && !f.Overlay.FindControl<Button>("CloseButton")!.IsVisible, "No skip in the first tour");
+            f.Click("CloseButton");
+            f.Overlay.FindControl<Button>("NextButton")!.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+            var p = f.Business.TranslatePoint(new Point(40, 10), f.Window)!.Value;
+            f.Window.MouseDown(p, MouseButton.Left); f.Window.MouseUp(p, MouseButton.Left); Draw(f.Window);
+            Check(f.Overlay.IsRunning && f.Actions == 0, "Escape and outside clicks never skip or operate the business UI");
+            for (var i = 0; i < PageTourCatalog.Steps("task_page", _ => null).Count; ++i) f.Click("NextButton");
+            Check(f.PageId == "script_library" && f.Overlay.IsRequired, "Task tips lead to the script library");
+            f.Click("NextButton");
+            Check(f.Practice != null && !f.Overlay.FindControl<Button>("NextButton")!.IsVisible, "Only the exercise can advance");
+            f.Click("NextButton");
+            Check(f.Overlay.CurrentStep == 1 && f.Practice != null, "Programmatic Next cannot fake a binding");
+            var expired = f.Complete!;
+            f.Click("PrevButton"); f.Click("NextButton"); expired();
+            Check(f.Overlay.CurrentStep == 1, "A previous step's callback cannot validate the new session");
+            saved = f.Json!;
+        }
+        using var resumed = new Fixture(guided:true, saved:saved);
+        Check(resumed.PageId == "script_library" && resumed.Practice != null, "Interrupted binding resumes in the library");
+        resumed.Connecting = true; resumed.Host.Observe(); Draw(resumed.Window);
+        Check(resumed.Practice == null, "An interruption disposes the training row");
+        resumed.Connecting = false; resumed.Host.Observe(); Draw(resumed.Window);
+        var point = resumed.Practice!.TranslatePoint(new Point(60, 20), resumed.Window)!.Value;
+        resumed.Window.MouseDown(point, MouseButton.Left); resumed.Window.MouseUp(point, MouseButton.Left); Draw(resumed.Window);
+        Check(resumed.Overlay.CurrentStep == 2 && resumed.Practice == null && resumed.Actions == 0, "Only the real training click advances the overlay");
+        var scriptSteps = PageTourCatalog.Steps("script_library", _ => null);
+        for (var i = 2; i < scriptSteps.Count; ++i)
+        {
+            Check(resumed.Overlay.CurrentStep == i && resumed.Overlay.IsRequired && resumed.Practice == null, "Recording is explanation only");
+            resumed.Click("NextButton");
+        }
+        Check(resumed.PageId == "game_database" && resumed.Overlay.IsRequired, "The introduction continues in the encyclopedia");
+        var wiki = PageTourCatalog.Steps("game_database", _ => null);
+        for (var i = 0; i < wiki.Count; ++i)
+        {
+            if (i == wiki.Count - 1)
+                Check((string)resumed.Overlay.FindControl<Button>("NextButton")!.Content! == "完成并重启助手", "Restart is explicit");
+            resumed.Click("NextButton");
+        }
+        Check(resumed.PageId == "task_page" && !resumed.Overlay.IsRunning, "Returns to the task page after completion");
+        using var again = new Fixture(guided:true, saved:resumed.Json);
+        Check(!again.Overlay.IsRunning && Progress(resumed.Json, fresh:false).RequiredPage == null, "No repeat on restart or upgrade");
+    }
+
+    private static void CompactEmphasis()
+    {
+        using var f = new Fixture();
+        foreach (var page in PageTourCatalog.Pages)
+        {
+            f.Visit(page.Id);
+            foreach (var step in PageTourCatalog.Steps(page.Id, _ => null))
+            {
+                Check(step.Description.Replace("**", "").Length <= 100, "Each explanation fits a short paragraph");
+                var runs = f.Overlay.FindControl<TextBlock>("TipDescription")!.Inlines!.OfType<Run>().ToArray();
+                Check(runs.Any(r => r.FontWeight == FontWeight.Bold && r.TextDecorations == TextDecorations.Underline) &&
+                    string.Concat(runs.Select(r => r.Text)) == step.Description.Replace("**", ""), "Native bold and underline without markup");
+                f.Click("NextButton");
+            }
+        }
+    }
+    private static void CombinedLessonsResume()
+    {
+        foreach (var (page,oldId,newId) in new[]
+        {
+            ("task_page","connection","game_management"), ("task_page","task_settings","task_list"),
+            ("script_library","record_countdown","record_window"), ("script_library","record_pause","record_stop"),
+            ("script_library","record_discard","record_double_discard"), ("game_database","database_category","database_search")
+        })
+        {
+            string? saved=null;
+            var p=Progress(save:s=>saved=s);
+            if(page!="task_page") p.Record("task_page","logs","completed");
+            if(page=="game_database") p.Record("script_library","record_double_discard","completed");
+            p.Record(page,oldId,"reading");
+            var ids=PageTourCatalog.Steps(page,_=>null).Select(step=>step.Id).ToArray();
+            var next=Progress(saved,fresh:false).StartIndex(page,ids,false);
+            Check(next!=null && ids[next.Value]==newId, $"Resume {oldId} at {newId} without repeating a completed exercise");
+        }
+    }
     private static void StableResumeAndUnknownFields()
     {
         var json = "";
-        var progress = Progress("""{"version":1,"automatic":true,"extra":{"keep":7},"pages":{"task_page":{"version":1,"status":"reading","step":"two","future":9},"script_library":{"version":1,"status":"skipped","step":"one"}}}""", save: s => json = s);
+        var progress = Progress("""{"version":1,"automatic":true,"introduction":"task_page","extra":{"keep":7},"pages":{"task_page":{"version":1,"status":"reading","step":"two","future":9},"script_library":{"version":1,"status":"skipped","step":"one"}}}""", save: s => json = s);
         Check(progress.StartIndex("task_page", ["two", "one", "three"], false) == 0, "Reordered steps resume by ID");
         Check(progress.StartIndex("task_page", ["one", "three"], false) == 0, "Removed step falls back to start");
         progress.Record("task_page", "three", "completed");
@@ -69,7 +176,7 @@ internal static class Program
             Check(writes == 0 && !progress.Automatic, "Unrecognized state must not be overwritten");
             Check(progress.StartIndex("task_page", Steps, true) == 0, "Broken state still permits a manual explanation");
         }
-        var brokenPage = Progress("""{"version":1,"automatic":true,"pages":{"task_page":42}}""");
+        var brokenPage = Progress("""{"version":1,"automatic":true,"introduction":"completed","pages":{"task_page":42}}""");
         Check(brokenPage.StartIndex("task_page", Steps, false) == null, "Malformed page is not a new page");
         var failures = 0;
         var failedSave = new PageTourProgress(null, true, false, _ => throw new IOException("fixture"), _ => failures++);
@@ -85,7 +192,6 @@ internal static class Program
         try
         {
             Check(PageTourProgress.IsFreshConfiguration(directory, global), "Empty location is new");
-            PageTourConfiguration.CaptureFirstRun(directory, global);
             File.WriteAllText(existing, "{}");
             Check(!PageTourProgress.IsFreshConfiguration(directory, global), "Any existing config suppresses automatic upgrade prompts");
             File.Delete(existing); File.WriteAllText(global, "{}");
@@ -108,7 +214,7 @@ internal static class Program
         Check(config.Config.Count == 0, "Old callbacks cannot write into a new configuration");
         var newUser = PageTourConfiguration.Current();
         var saved = (string)config.Config[PageTourProgress.Key];
-        Check(Progress(saved, fresh: false).StartIndex("task_page", Steps, false) == 0, "First busy startup saves eligibility for later visits and restarts without completing a page");
+        Check(Progress(saved, fresh: false).RequiredPage == null, "Switching profiles cannot enroll an existing user");
         ConfigurationManager.Current = new ConfigurationFixture();
         newUser.Record("task_page", "one", "completed");
         Check((string)config.Config[PageTourProgress.Key] == saved, "An old scope cannot write after switching configurations");
@@ -125,6 +231,7 @@ internal static class Program
         PageTourConfiguration.Current();
         var view = new PageTourResetView();
         var window = new Window { Content = view, Width = 400, Height = 220 }; window.Show(); Draw(window);
+        var profile = Directory.CreateTempSubdirectory("page-reset-");
         try
         {
             var button = ((StackPanel)view.Content!).Children.OfType<Button>().Single();
@@ -132,20 +239,63 @@ internal static class Program
             Check(PageTourConfiguration.IsResetPending, "Reset button records a next-start request");
             Check((string)config.Config[PageTourProgress.Key] == original && !PageTourConfiguration.Current().Automatic,
                 "Clicking reset and revisiting pages must not change this session's tutorial state");
-            // Simulate a new process while retaining exactly the saved configuration.
-            ((HashSet<string>)typeof(PageTourConfiguration).GetField("OpenedScopes", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!).Clear();
+            var path = Path.Combine(profile.FullName, "mfa_player.json");
+            var global = Path.Combine(profile.FullName, "appsettings.json");
+            File.WriteAllText(global, """{"DefaultConfig":"player"}""");
+            File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(config.Config));
+            IntroductionSession.Prepare(profile.FullName, global, []);
             var restarted = PageTourConfiguration.Current();
-            Check(!PageTourConfiguration.IsResetPending && restarted.Automatic, "Next startup consumes the request once");
+            Check(IntroductionSession.IsActive && restarted.Automatic && !File.Exists(Path.Combine(profile.FullName, "config.json")),
+                "Next startup finds the reset on the correct profile");
+            Check(Directory.GetFileSystemEntries(IntroductionSession.ConfigDirectory!).Length == 0, "No personal data is copied into the introduction");
             foreach (var page in PageTourCatalog.Pages)
                 Check(restarted.StartIndex(page.Id, PageTourCatalog.Steps(page.Id, _ => null).Select(s => s.Id).ToArray(), false) == 0,
                     "Every known page starts over after restarting");
-            var state = JsonNode.Parse((string)config.Config[PageTourProgress.Key])!;
-            Check((int)state["extra"]! == 9 && (int)state["pages"]!["task_page"]!["future"]! == 7 &&
-                (string)config.Config["business"] == "keep" && (bool)config.Config[ConfigurationKeys.HasCompletedFirstUseTutorial], "Reset preserves unknown fields, business values and the legacy marker");
             restarted.Record("task_page", "task_list", "reading");
+            var persisted = JsonNode.Parse(File.ReadAllText(path))!;
+            var state = JsonNode.Parse((string)persisted[PageTourProgress.Key]!)!;
+            Check((int)state["extra"]! == 9 && (int)state["pages"]!["task_page"]!["future"]! == 7 &&
+                (string)persisted["business"]! == "keep" && (bool)persisted[ConfigurationKeys.HasCompletedFirstUseTutorial]! &&
+                !(bool)persisted[PageTourConfiguration.ResetKey]!, "Reset preserves unknown fields, business values and the legacy marker");
+            IntroductionSession.Cleanup(null, EventArgs.Empty);
+            IntroductionSession.Prepare(profile.FullName, global, []);
             Check(PageTourConfiguration.Current().StartIndex("task_page", ["connection", "task_list"], false) == 1, "A consumed reset does not run again");
         }
-        finally { window.Close(); Dispatcher.UIThread.RunJobs(); }
+        finally { IntroductionSession.Cleanup(null, EventArgs.Empty); profile.Delete(true); window.Close(); Dispatcher.UIThread.RunJobs(); }
+    }
+
+    private static void IsolatedStartupAndReturn()
+    {
+        var root = Directory.CreateTempSubdirectory("page-tour-install-");
+        var config = Path.Combine(root.FullName, "config");
+        var file = Path.Combine(config, "config.json");
+        var global = Path.Combine(root.FullName, "appsettings.json");
+        try
+        {
+            IntroductionSession.Prepare(config, global, []);
+            var temporary = IntroductionSession.ConfigDirectory;
+            Check(temporary != null && temporary != config && ScriptStudioGuard.IntroductionActive &&
+                IntroductionSession.SkipAutomaticStartup && !File.Exists(file), "Clean startup uses a separate empty profile before admission");
+            var lesson = PageTourConfiguration.Current();
+            Check(lesson.RequiredPage == "task_page", "New user starts on the task page");
+            lesson.Record("task_page", "logs", "completed");
+            lesson.Record("script_library", "record_double_discard", "completed");
+            IntroductionSession.Cleanup(null, EventArgs.Empty);
+            Check(!Directory.Exists(temporary), "Temporary settings are cleaned on exit");
+            IntroductionSession.Prepare(config, global, []);
+            lesson = PageTourConfiguration.Current();
+            Check(lesson.RequiredPage == "game_database", "Interrupted final chapter remains isolated");
+            lesson.Record("game_database", "database_details", "completed");
+            IntroductionSession.Cleanup(null, EventArgs.Empty);
+            var contents = File.ReadAllText(file);
+            IntroductionSession.Prepare(config, global, [IntroductionSession.ReturnArgument]);
+            Check(!IntroductionSession.IsActive && IntroductionSession.SkipAutomaticStartup && !ScriptStudioGuard.IntroductionActive,
+                "Personal configuration returns without automatic game startup");
+            IntroductionSession.Prepare(config, global, []);
+            Check(!IntroductionSession.IsActive && !IntroductionSession.SkipAutomaticStartup && contents == File.ReadAllText(file),
+                "Subsequent upgrade or normal launch leaves settings intact");
+        }
+        finally { IntroductionSession.Cleanup(null, EventArgs.Empty); root.Delete(true); }
     }
 
     private sealed class Fixture : IDisposable
@@ -161,16 +311,32 @@ internal static class Program
         public bool Busy, Connecting;
         public string? Json;
         public int Actions;
-        public Fixture(bool busy = false, bool connecting = false)
+        public Fixture(bool busy = false, bool connecting = false, bool guided = false, string? saved = null)
         {
+            Json = saved;
             Busy = busy; Connecting = connecting; Page.Child = Business; Root.Children.Add(Page); Root.Children.Add(Overlay);
             Business.Click += (_, _) => Actions++;
             Window = new Window { Content = Root, Width = 1000, Height = 680 };
             Window.Show(); Draw(Window);
-            Host = new PageTourHost(Root, Overlay, () => PageId == null ? null : new PageTourPage(PageId, Page, Instance, Scope, PageTourCatalog.Steps(PageId, _ => Business)),
-                () => Busy, () => Progress(Json, save: s => Json = s), () => Connecting || PageTourHost.HasModalWindow(Root));
+            Host = new PageTourHost(Root, Overlay, () => PageId == null ? null : new PageTourPage(PageId, Page, Instance, Scope,
+                    PageTourCatalog.Steps(PageId, _ => Business, guided ? BeginLesson : null, guided ? EndLesson : null)),
+                () => Busy, () => Progress(Json, save: s => Json = s), () => Connecting || PageTourHost.HasModalWindow(Root),
+                guided ? id => Visit(id ?? "task_page") : null);
             Host.Observe(); Draw(Window);
         }
+        public Button? Practice;
+        public Action? Complete;
+        private Control BeginLesson(Action completed)
+        {
+            Complete = completed;
+            Practice = new Button { Content = "确认练习", Width = 120, Height = 40, Margin = new Thickness(20),
+                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top };
+            Practice.Click += (_, _) => completed();
+            var row = new Grid { Children = { Practice } };
+            Page.Child = row;
+            return row;
+        }
+        private void EndLesson() { Page.Child = Business; Practice = null; }
         public void Click(string name) { Overlay.FindControl<Button>(name)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Draw(Window); }
         public void Visit(string? page) { PageId = page; Host.Observe(); Draw(Window); }
         public void Dispose() { Host.Dispose(); Window.Close(); Dispatcher.UIThread.RunJobs(); }
@@ -285,8 +451,8 @@ internal static class Program
         var bounds = TeachingTipOverlay.VisibleBounds(tip, f.Root)!.Value;
         Check(bounds.Width >= 280 && bounds.Height == tip.Bounds.Height && bounds.Width == tip.Bounds.Width, "Tip fits narrow window");
         Check(TeachingTipOverlay.VisibleBounds(next, f.Root)?.Height == next.Bounds.Height, "Buttons are not clipped");
-        var text = PageTourCatalog.Steps("script_library", _ => null)[2].Description();
-        Check(text.Contains("每行"), "Empty library has an explanatory fallback");
+        var text = PageTourCatalog.Steps("script_library", _ => null)[0].Description;
+        Check(text.Contains("MAA 不提供脚本") && text.Contains("仅供演示"), "Even an empty library explains the sample");
         var scroller = new ScrollViewer { Width = 100, Height = 80, Content = new Border { Height = 500, Child = new Button { VerticalAlignment = Avalonia.Layout.VerticalAlignment.Bottom, Height = 30 } } };
         f.Page.Child = scroller; Draw(f.Window);
         Check(TeachingTipOverlay.VisibleBounds((Control)((Border)scroller.Content!).Child!, f.Root) == null, "Offscreen targets do not produce stale arrows");

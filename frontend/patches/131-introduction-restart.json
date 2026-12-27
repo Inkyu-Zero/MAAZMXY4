@@ -1,0 +1,6 @@
+{
+  "description": "Return to the original profile exactly once without auto-starting a game.",
+  "path": "MFAAvalonia/Helper/Instances.cs",
+  "find": "            process.Start();\n            if (forgeStop)",
+  "replace": "            if (MFAAvalonia.Services.IntroductionSession.IsActive) process.StartInfo.ArgumentList.Add(MFAAvalonia.Services.IntroductionSession.ReturnArgument);\n            process.Start();\n            if (forgeStop)"
+}

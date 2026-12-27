@@ -35,7 +35,7 @@ public static class GameDatabasePresentation
                               : value.ToString("#,0.##", CultureInfo.InvariantCulture)) : part));
     }
 
-    public static string VariantTitle(GameConfigVariant variant) =>
-        (variant.Locations.Length > 0 ? string.Join("、", variant.Locations) : "属性参考")
-        + (string.IsNullOrWhiteSpace(variant.Level) ? "" : " · " + variant.Level + " 级");
+    public static string VariantTitle(GameConfigVariant variant, string fallback = "属性参考") =>
+        (variant.Locations.Length > 0 ? string.Join("、", variant.Locations) : fallback)
+        + (string.IsNullOrWhiteSpace(variant.Level) || variant.Level == "0" ? "" : " · " + variant.Level + " 级");
 }

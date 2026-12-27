@@ -1,0 +1,6 @@
+{
+  "description": "Avoid a second restart while the introduction or its handoff is in progress.",
+  "path": "MFAAvalonia/Views/Windows/RootView.axaml.cs",
+  "find": "                await VersionChecker.CheckOnStartupAsync();",
+  "replace": "                if (!MFAAvalonia.Services.IntroductionSession.SkipAutomaticStartup) await VersionChecker.CheckOnStartupAsync();"
+}

@@ -28,10 +28,12 @@ public static class ScriptStudioGuard
         }
     }
     public static string UpdateBlockReason { get; set; } = "";
+    public static volatile bool IntroductionActive;
     public static int GameManagementOperations { get; set; }
     public static void ThrowIfCapturing()
     {
         if (!string.IsNullOrEmpty(UpdateBlockReason)) throw new InvalidOperationException(UpdateBlockReason);
+        if (IntroductionActive) throw new InvalidOperationException("请先完成新手引导。");
         if (GameManagementOperations != 0) throw new InvalidOperationException("游戏管理正在重建连接，请稍候再开始任务或录制。");
         if (IsCapturing) throw new InvalidOperationException("请先在脚本工具中停止录制，再开始任务。");
     }

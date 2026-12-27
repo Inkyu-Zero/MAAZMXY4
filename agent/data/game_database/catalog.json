@@ -1,7 +1,7 @@
 {
   "version": 1,
   "game": "造梦西游4·洪荒大劫篇（电脑版）",
-  "checked_on": "2026-10-29",
+  "checked_on": "2026-12-26",
   "source_policy": "官方图鉴优先；历史资料按页面日期标记。缺失数值不推算，手游资料不混用。",
   "entries": [
     {
@@ -26672,6 +26672,158 @@
             {
               "label": "反伤",
               "value": "102"
+            }
+          ]
+        }
+      ],
+      "wiki_facts": []
+    },
+    {
+      "id": "4399-1017744",
+      "name": "香音神",
+      "category": "Boss",
+      "subtype": "主线BOSS",
+      "source_url": "https://news.4399.com/gonglue/zmxy4/boss/1017744.html",
+      "facts": [
+        {
+          "label": "出没点",
+          "value": "魔音幽谷"
+        },
+        {
+          "label": "掉落材料",
+          "value": "幻响防具制作书"
+        },
+        {
+          "label": "关卡掉落（客户端配置）",
+          "value": "空谷枝、碧潮石、幽弦绢、幻响防具制作书"
+        },
+        {
+          "label": "过关提示（V59.6 机制手册）",
+          "value": "在香炉旁按住 W 约半秒可切景、破分身。五音看头顶字，宫去左上，羽去左下，商去中上。"
+        }
+      ],
+      "skills": [
+        {
+          "name": "弦月流音",
+          "description": "月牙沿目标方向飞行，遇墙折返。"
+        },
+        {
+          "name": "弦月流音提升版",
+          "description": "连续发射两道大小和速度不同的月牙。"
+        },
+        {
+          "name": "回眸迷香",
+          "description": "瞬移至角色身边留下香雾。命中会让心神值继续向当前一端变化。"
+        },
+        {
+          "name": "散花留香",
+          "description": "三处莲花依次爆开，残留花阵也会影响心神值。"
+        },
+        {
+          "name": "妙音御香",
+          "description": "依据心神值切换场景、加快变化或封住一座香炉。"
+        },
+        {
+          "name": "五音择一",
+          "description": "按头顶字寻找对应区域躲避全场伤害。图鉴列出五音，V59.6 手册仅确认三项参与抽取。"
+        },
+        {
+          "name": "妙香霓裳",
+          "description": "剩余生命降至 65% 和 30% 时各有一个分支。躲避地柱与横波，余盾会触发天衣散华。图鉴称攻击也能扣盾，手册未确认这一点。"
+        },
+        {
+          "name": "香影代身",
+          "description": "受击保护可能触发分身。手动切换香炉可让本体重新出现。"
+        },
+        {
+          "name": "幻香沉梦",
+          "description": "迷幻值触顶时，场内仕女可能加入战斗。"
+        }
+      ],
+      "source_sha256": "a1bf5d5786acf1b07743ca1e6d2e318d21db3d8363975db08af0b82396b311ca",
+      "published": "26-12-24",
+      "status": "official-table",
+      "references": [
+        {
+          "title": "4399 官方电脑版图鉴",
+          "url": "https://news.4399.com/gonglue/zmxy4/boss/1017744.html",
+          "kind": "official",
+          "date": "26-12-24"
+        },
+        {
+          "title": "官方客户端配置（V59.6 基准值）",
+          "url": "https://sda.4399.com/4399swf/upload_swf/ftp15/csya/20150127/1/assets/data/cg1_20261221_1.swf",
+          "kind": "client",
+          "date": "2026-12-21"
+        }
+      ],
+      "config_variants": [
+        {
+          "id": "4283",
+          "level": "136",
+          "locations": [
+            "魔音幽谷-BOSS"
+          ],
+          "stats": [
+            {
+              "label": "生命",
+              "value": "6484348"
+            },
+            {
+              "label": "攻击",
+              "value": "14077"
+            },
+            {
+              "label": "防御",
+              "value": "1958"
+            },
+            {
+              "label": "魔抗",
+              "value": "0.52"
+            },
+            {
+              "label": "破魔",
+              "value": "0.55"
+            },
+            {
+              "label": "命中",
+              "value": "0.45"
+            },
+            {
+              "label": "闪避",
+              "value": "0.43"
+            },
+            {
+              "label": "暴击",
+              "value": "0.44"
+            },
+            {
+              "label": "韧性",
+              "value": "0.48"
+            },
+            {
+              "label": "幸运",
+              "value": "-15"
+            },
+            {
+              "label": "守护",
+              "value": "78"
+            },
+            {
+              "label": "回血",
+              "value": "7735"
+            },
+            {
+              "label": "吸血",
+              "value": "221"
+            },
+            {
+              "label": "反伤",
+              "value": "221"
+            },
+            {
+              "label": "单人基础保护值",
+              "value": "100000"
             }
           ]
         }

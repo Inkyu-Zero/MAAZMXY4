@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "checked_on": "2026-11-09",
+  "checked_on": "2026-12-26",
   "profiles": [
     {
       "entry_id": "4399-859463",
@@ -1199,6 +1199,411 @@
           ]
         }
       ]
+    },
+    {
+      "entry_id": "4399-1017744",
+      "monster_ids": [
+        "4283"
+      ],
+      "scope": "主线普通难度 · 魔音幽谷与香音神",
+      "version": "电脑版 V59.6 · 2026-12-24 机制手册与客户端配置 · 未实战复核",
+      "summary": "手册依据本机缓存静态分析。时间按每秒 30 帧估算，实际命中、双人结算与末道横波的判盾时序未实战复核。",
+      "handbook_sha256": "e1656860a465e5559d7ddcde89faf7ff9817907c75ffd53c4bc3e46852c29f52",
+      "roots": [
+        {
+          "title": "魔音幽谷 · 爬谷与香炉",
+          "text": "通过金蟾宝宫后，从谷底向右上方攀登，再进入独立的首领场。",
+          "evidence_ids": [
+            "v596-dungeon",
+            "v596-climb"
+          ],
+          "children": [
+            {
+              "title": "切换现实与迷幻",
+              "text": "在香炉范围内连续按住 W 约 0.5 秒。松开或走出范围会重新计时。每座香炉独立冷却 3 秒。切景会改变平台、障碍和心神变化方向。",
+              "evidence_ids": [
+                "v596-climb",
+                "v596-arena"
+              ],
+              "children": []
+            },
+            {
+              "title": "七座香炉与挡板",
+              "text": "W2、W3、W6 清除下层现实挡板。W4 还能清掉中层两态挡板，W5 再清上层迷幻挡板。W1、W7 只切景。",
+              "evidence_ids": [
+                "v596-climb"
+              ],
+              "children": []
+            },
+            {
+              "title": "四段爬升 · 每段两波",
+              "text": "每波 6 个出生点，清完再出下一波。地图合计 34 名腰鼓男、14 名琵琶女，关卡总表则各记 24 名。两者合计均为 48 名，不含活动额外刷怪。",
+              "evidence_ids": [
+                "v596-dungeon",
+                "v596-climb"
+              ],
+              "children": [
+                {
+                  "title": "腰鼓男 · 擂鼓与震音波",
+                  "text": "擂鼓第 10 帧近身挥击。震音波第 8 帧蓄力，第 19 帧扩散，命中后 4 秒内耗蓝增加 5%。两招各最多命中 2 次。",
+                  "evidence_ids": [
+                    "v596-monster",
+                    "v596-enemies",
+                    "v596-buff"
+                  ],
+                  "children": []
+                },
+                {
+                  "title": "琵琶女 · 弦音与音弹",
+                  "text": "弦音从第 51 帧起每隔 5 帧生成一个音符，共 5 个。音弹分三轮发射 1、2、3 发，每层减速 10%，持续 5 秒。叠至 3 层改为方向反转 2 秒。",
+                  "evidence_ids": [
+                    "v596-monster",
+                    "v596-enemies",
+                    "v596-buff"
+                  ],
+                  "children": []
+                }
+              ]
+            },
+            {
+              "title": "首领场 · 三座香炉",
+              "text": "香炉分布在左下、中上、右下。分身出现时可手动触发任意一座破除分身。强制切景没有这个效果。",
+              "evidence_ids": [
+                "v596-arena",
+                "v596-clone"
+              ],
+              "children": []
+            }
+          ]
+        },
+        {
+          "title": "心神值 · 七档效果",
+          "text": "图鉴使用 −100 至 100 刻度。下列数值均按手册的 0 至 100 内部刻度。两场各从 50 起步，双人共用数值。现实每秒加 2，迷幻每秒减 2。",
+          "evidence_ids": [
+            "v596-buff",
+            "v596-dungeon"
+          ],
+          "children": [
+            {
+              "title": "0 至 34 · 提高伤害，也更易受伤",
+              "text": "11 至 34 时输出增加 25%，承伤增加 10%。1 至 10 时输出增加 40%，承伤增加 20%，每秒损失约 1.5% 生命上限。",
+              "evidence_ids": [
+                "v596-buff"
+              ],
+              "children": []
+            },
+            {
+              "title": "35 至 65 · 平稳区",
+              "text": "本关不附加额外状态。换档后上一档的效果移除。",
+              "evidence_ids": [
+                "v596-buff"
+              ],
+              "children": []
+            },
+            {
+              "title": "66 至 99 · 回魔或减速",
+              "text": "66 至 89 时回魔属性增加 50%，耗蓝增加 5%。90 至 99 时移速和跳跃参数各降低 40%。",
+              "evidence_ids": [
+                "v596-buff"
+              ],
+              "children": []
+            },
+            {
+              "title": "到达端点",
+              "text": "归零时按生命上限的 20% 扣血，随后回到约 30。到 100 时扣除魔法上限的 20%，检查仕女召唤，随后回到约 70。两端均不会自动反向。",
+              "evidence_ids": [
+                "v596-buff",
+                "v596-maids"
+              ],
+              "children": []
+            },
+            {
+              "title": "妙音御香 · 生命不高于 70%",
+              "text": "冷却 20 秒。0 至 30 时强制切景。31 至 50 时沿原方向加速 50%，约持续 5 秒。51 至 100 时封印距 1P 最近的香炉 5 秒，1P 不在场时才按 2P 的位置选取。",
+              "evidence_ids": [
+                "v596-field",
+                "v596-ai",
+                "v596-actions"
+              ],
+              "children": []
+            }
+          ]
+        },
+        {
+          "title": "选择行动 · 香音神",
+          "text": "技能表名为乾闼婆。血量和冷却决定可选分支，实际出招还受当前动作影响。",
+          "evidence_ids": [
+            "v596-ai",
+            "v596-actions",
+            "v596-monster"
+          ],
+          "children": [
+            {
+              "title": "巡逻、追击与退避",
+              "text": "没有威胁时可巡逻等待，锁定目标后可追击。回眸迷香、散花留香、妙音御香和五音择一之后，配置还安排了等待、靠近至普攻范围、普攻和退避。",
+              "evidence_ids": [
+                "v596-ai",
+                "v596-actions"
+              ],
+              "children": []
+            },
+            {
+              "title": "弦月流音 · 全程可用",
+              "text": "第 12 帧瞄准并发射穿透月牙，持续 1.5 秒，碰墙折返。最多命中 2 次，间隔至少 334 毫秒。水平左右各 400、纵向 −100 至 150 是 AI 选招范围，不代表伤害区域。",
+              "evidence_ids": [
+                "v596-ai",
+                "v596-basic"
+              ],
+              "children": []
+            },
+            {
+              "title": "弦月流音二段 · 生命不高于 95%",
+              "text": "冷却 3 秒，独立选招，无需先命中普通版。第 19 帧发慢弹，持续 4 秒。第 29 帧发快弹，持续 3 秒，碰墙折返。",
+              "evidence_ids": [
+                "v596-basic",
+                "v596-ai",
+                "v596-actions"
+              ],
+              "children": []
+            },
+            {
+              "title": "回眸迷香 · 生命不高于 95%",
+              "text": "冷却 12 秒。第 8 帧瞬移，第 13 帧放香，香雾残留约 3 秒。每次残留伤害命中，现实加 10 点，迷幻减 10 点。",
+              "evidence_ids": [
+                "v596-field",
+                "v596-ai",
+                "v596-actions"
+              ],
+              "children": []
+            },
+            {
+              "title": "散花留香 · 生命不高于 80%",
+              "text": "冷却 15 秒。第 24、30、36 帧依次落在左下、中上、右下香炉区。花阵持续约 4 秒。每次残留伤害命中，现实加 8 点，迷幻减 8 点。",
+              "evidence_ids": [
+                "v596-field",
+                "v596-ai",
+                "v596-actions",
+                "v596-arena"
+              ],
+              "children": []
+            },
+            {
+              "title": "两种残留伤害",
+              "text": "按命中时的场景决定增减。香雾和花阵的基础系数均为 0.5，间隔 966 毫秒，各自上限 4 次。实际次数受停留时间和碰撞影响。",
+              "evidence_ids": [
+                "v596-field"
+              ],
+              "children": []
+            }
+          ]
+        },
+        {
+          "title": "香影代身与幻香沉梦",
+          "text": "受击保护触发分身。心神值触顶时才检查仕女召唤，切景不会直接清除仕女。",
+          "evidence_ids": [
+            "v596-monster",
+            "v596-clone",
+            "v596-maids"
+          ],
+          "children": [
+            {
+              "title": "保护值与分身",
+              "text": "单人基础保护阈值为 10 万，按技能累计，连续使用同一技能会增加贡献。达到阈值后约有 2 秒保护无敌。代身动作第 24 帧约有一半概率生成分身，本体随后隐藏并暂停行动。",
+              "evidence_ids": [
+                "v596-monster",
+                "v596-clone"
+              ],
+              "children": []
+            },
+            {
+              "title": "天衣散华 · 分身版",
+              "text": "手动切景可以提前破除分身。分身受伤计数达到 11 次后会自行施放天衣散华，动作结束时消失。该技能基础系数为 10，不套用本体的八向弹道和余盾倍率。",
+              "evidence_ids": [
+                "v596-clone",
+                "v596-arena"
+              ],
+              "children": []
+            },
+            {
+              "title": "仕女召唤 · 心神值达到 100",
+              "text": "上一批已解除时，按首领剩余生命决定组合。65% 至 100% 出持花，31% 至 60% 出持花和妙音，0% 至 30% 再加舞袖。60% 与 65% 之间、30% 与 31% 之间没有匹配分支。",
+              "evidence_ids": [
+                "v596-monster",
+                "v596-maids"
+              ],
+              "children": [
+                {
+                  "title": "持花仕女 · 左侧",
+                  "text": "以飞花出场。拂花第 37 帧发出纵向弹体，最多命中 2 次，间隔 1 秒。",
+                  "evidence_ids": [
+                    "v596-monster",
+                    "v596-maids"
+                  ],
+                  "children": []
+                },
+                {
+                  "title": "妙音仕女 · 右侧",
+                  "text": "以弦音出场，与琵琶女的同名技能记录不同。拨弦在第 13 和 39 帧发射弹体，最多命中 2 次。",
+                  "evidence_ids": [
+                    "v596-monster",
+                    "v596-maids"
+                  ],
+                  "children": []
+                },
+                {
+                  "title": "舞袖仕女 · 上方",
+                  "text": "以旋舞出场。挥袖为近身攻击，最多命中 1 次，硬直参数 334 毫秒。三类仕女的基础生命均为 35 万，攻击均为 5,760。",
+                  "evidence_ids": [
+                    "v596-monster",
+                    "v596-maids"
+                  ],
+                  "children": []
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "title": "五音择一 · 生命不高于 65%",
+          "text": "冷却 30 秒。图鉴列出五音，手册在 V59.6 只查到宫、羽、商参与抽取。看头顶字进入对应区域并留在里面。",
+          "evidence_ids": [
+            "v596-notes",
+            "v596-arena",
+            "v596-ai",
+            "v596-actions"
+          ],
+          "children": [
+            {
+              "title": "提示与判定",
+              "text": "约第 25 帧出现提示，第 28 帧显示头顶字，第 112 帧起检查范围。看到头顶字后约有 2.8 秒。区域外面临攻击倍率 8 的真实伤害。",
+              "evidence_ids": [
+                "v596-notes",
+                "v596-arena"
+              ],
+              "children": []
+            },
+            {
+              "title": "判定矩形 · 左上角为原点",
+              "text": "横向向右、纵向向下。角色或坐骑进入生效区域就获得无敌，停留时每 0.5 秒刷新，离开即移除。文字提示点和区域边界分开计算。",
+              "evidence_ids": [
+                "v596-arena",
+                "v596-notes"
+              ],
+              "children": [
+                {
+                  "title": "宫 · 左上",
+                  "text": "x 0 至 356，y 118 至 428。",
+                  "evidence_ids": [
+                    "v596-arena",
+                    "v596-notes"
+                  ],
+                  "children": []
+                },
+                {
+                  "title": "羽 · 左下",
+                  "text": "x 174 至 558，y 454 至 744。",
+                  "evidence_ids": [
+                    "v596-arena",
+                    "v596-notes"
+                  ],
+                  "children": []
+                },
+                {
+                  "title": "商 · 中上",
+                  "text": "x 401 至 837，y 0 至 255。",
+                  "evidence_ids": [
+                    "v596-arena",
+                    "v596-notes"
+                  ],
+                  "children": []
+                },
+                {
+                  "title": "徵 · 右下（本版未参与抽取）",
+                  "text": "x 718 至 1152，y 440 至 732。",
+                  "evidence_ids": [
+                    "v596-arena",
+                    "v596-notes"
+                  ],
+                  "children": []
+                },
+                {
+                  "title": "角 · 右上（本版未参与抽取）",
+                  "text": "x 914 至 1200，y 86 至 372。",
+                  "evidence_ids": [
+                    "v596-arena",
+                    "v596-notes"
+                  ],
+                  "children": []
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "title": "妙香霓裳 · 65% 与 30% 两个阶段",
+          "text": "两条分支各自冷却 999 秒。初始盾值 50 万，优先躲开横波和两排地柱。",
+          "evidence_ids": [
+            "v596-shield",
+            "v596-ai",
+            "v596-actions"
+          ],
+          "children": [
+            {
+              "title": "横波与地柱",
+              "text": "第 65 帧向左发波，第 80、125 帧分别生成一排地柱，第 170 帧向右发波。两排分居相反半场，各 3 根，与本体水平相距 100、300、500。地柱生成后约第 24 至 40 帧有判定。",
+              "evidence_ids": [
+                "v596-shield"
+              ],
+              "children": []
+            },
+            {
+              "title": "扣盾看命中记录",
+              "text": "手册按每个弹体消失时的记录结算。未命中扣 10 万，有命中扣 2 万。同排三柱共用记录，两道横波各自独立。图鉴另提到受击会扣盾，静态分析未确认普通攻击可直接扣盾。",
+              "evidence_ids": [
+                "v596-shield"
+              ],
+              "children": []
+            },
+            {
+              "title": "时序与示例",
+              "text": "若两排都记为命中、两波均未命中，8 个弹体全部结算后余盾 18 万。动作共 188 帧，最后一道横波可能晚于判盾才消失。",
+              "evidence_ids": [
+                "v596-shield"
+              ],
+              "children": []
+            },
+            {
+              "title": "破盾成功",
+              "text": "动作结束时盾值不高于 0，首领进入 10 秒易伤，受伤增加 10%。",
+              "evidence_ids": [
+                "v596-shield",
+                "v596-buff"
+              ],
+              "children": []
+            },
+            {
+              "title": "余盾反击 → 天衣散华 · 本体版",
+              "text": "仍有余盾时，首领的魂击率属性增加 0.5，持续 10 秒。第 24 帧向八个方向发射弹体。真实伤害基础项为攻击 × 0.13 × 10，再乘以余盾系数。",
+              "evidence_ids": [
+                "v596-shield",
+                "v596-buff",
+                "v596-clone"
+              ],
+              "children": [
+                {
+                  "title": "余盾系数",
+                  "text": "按伤害结算时的盾值计算，系数为 1 + 剩余盾值 ÷ 100,000。例如余盾 18 万时为 2.8 倍。",
+                  "evidence_ids": [
+                    "v596-clone",
+                    "v596-shield"
+                  ],
+                  "children": []
+                }
+              ]
+            }
+          ]
+        }
+      ]
     }
   ],
   "evidence": [
@@ -1786,6 +2191,132 @@
       "sha256": "86cad58eab34d67fd4aa70c0d4049c1fa9073b51777646e4578c1de1bcce6688",
       "url": "https://sda.4399.com/4399swf/upload_swf/ftp15/csya/20150127/1/assets/data/cg1_20261019_1.swf",
       "source_sha256": "57139ad6c4cac1476f57b165cdd9d6fdc4b4aab61ce0e1905cfa8b253da9e45c"
+    },
+    {
+      "id": "v596-dungeon",
+      "title": "魔音幽谷 · 两个场次",
+      "version": "电脑版 V59.6 · 2026-12-24",
+      "locator": "Dungeon.xml · 66、1053。机制手册第 1–2 页",
+      "sha256": "4f142bfcd3b2e9ee2c77572135492f3ad116694f241def547f9c6e77ea652199",
+      "source_sha256": "51bf0b89e8d2038bd32bd5afb52f2e34d0cbf8d6ddc95ec0c245eb5069266604",
+      "url": "https://sda.4399.com/4399swf/upload_swf/ftp15/csya/20150127/1/assets/data/cg1_20261221_1.swf"
+    },
+    {
+      "id": "v596-climb",
+      "title": "爬谷场 · 香炉与刷怪",
+      "version": "电脑版 V59.6 · 2026-12-24",
+      "locator": "liuyu201_moyinyougu.dat · xl_y1 至 xl_y7、CreateMonsterTrigger。机制手册第 2、4 页",
+      "sha256": "9c6fc55c324b6a984f77a47835245252fda8a4eec939c770ffe3cef98d983637",
+      "source_sha256": "9c6fc55c324b6a984f77a47835245252fda8a4eec939c770ffe3cef98d983637",
+      "url": "https://sda.4399.com/4399swf/upload_swf/ftp15/csya/20150127/1/assets/map/liuyu201_moyinyougu.dat"
+    },
+    {
+      "id": "v596-arena",
+      "title": "首领场 · 香炉与五音区域",
+      "version": "电脑版 V59.6 · 2026-12-24",
+      "locator": "liuyu201_moyinyougu_BOSS.dat · bg1r_xl、bg1x_xl、wudi_0 至 wudi_4。机制手册第 2、8、11 页",
+      "sha256": "276cf73acf3ea7964c3298c251918ec3d5c41b328b08aa8f8016a171cc277cdf",
+      "source_sha256": "276cf73acf3ea7964c3298c251918ec3d5c41b328b08aa8f8016a171cc277cdf",
+      "url": "https://sda.4399.com/4399swf/upload_swf/ftp15/csya/20150127/1/assets/map/liuyu201_moyinyougu_BOSS.dat"
+    },
+    {
+      "id": "v596-monster",
+      "title": "角色和召唤物",
+      "version": "电脑版 V59.6 · 2026-12-24",
+      "locator": "Monster.xml · 4280、4283 至 4287、4291。机制手册第 1、4、7 页",
+      "sha256": "e5eabc6bffaf42118ac1373283fdc3eb98a4f08ef1f5765d4db4c53028feb7c2",
+      "source_sha256": "51bf0b89e8d2038bd32bd5afb52f2e34d0cbf8d6ddc95ec0c245eb5069266604",
+      "url": "https://sda.4399.com/4399swf/upload_swf/ftp15/csya/20150127/1/assets/data/cg1_20261221_1.swf"
+    },
+    {
+      "id": "v596-ai",
+      "title": "香音神 · 出招条件",
+      "version": "电脑版 V59.6 · 2026-12-24",
+      "locator": "MAi.xml · 20420。机制手册第 3、5–10 页",
+      "sha256": "baa01186d1c3fab02cd0e35491aa5ae53cf31e1c1b12402e22e754a76cdc0c37",
+      "source_sha256": "51bf0b89e8d2038bd32bd5afb52f2e34d0cbf8d6ddc95ec0c245eb5069266604",
+      "url": "https://sda.4399.com/4399swf/upload_swf/ftp15/csya/20150127/1/assets/data/cg1_20261221_1.swf"
+    },
+    {
+      "id": "v596-actions",
+      "title": "血量、冷却与后续动作",
+      "version": "电脑版 V59.6 · 2026-12-24",
+      "locator": "Behavior.xml · GetHp、GetAttCD、GotoAttack、GotoSkill、GotoAway。机制手册第 3、5–10 页",
+      "sha256": "add5e847ea9053d1c8425da3d89f31dc74562934765531757348b8d92d38e097",
+      "source_sha256": "51bf0b89e8d2038bd32bd5afb52f2e34d0cbf8d6ddc95ec0c245eb5069266604",
+      "url": "https://sda.4399.com/4399swf/upload_swf/ftp15/csya/20150127/1/assets/data/cg1_20261221_1.swf"
+    },
+    {
+      "id": "v596-buff",
+      "title": "心神、减速与保护效果",
+      "version": "电脑版 V59.6 · 2026-12-24",
+      "locator": "Buff.xml · 魔音幽谷、腰鼓男、琵琶女、香音神。机制手册第 3–4、8、10 页",
+      "sha256": "445069a6990052e357720c38f7a1aedc4a9e9b8bf2720b0e37e6cd484e8490cb",
+      "source_sha256": "51bf0b89e8d2038bd32bd5afb52f2e34d0cbf8d6ddc95ec0c245eb5069266604",
+      "url": "https://sda.4399.com/4399swf/upload_swf/ftp15/csya/20150127/1/assets/data/cg1_20261221_1.swf"
+    },
+    {
+      "id": "v596-basic",
+      "title": "弦月流音与独立伤害",
+      "version": "电脑版 V59.6 · 2026-12-24",
+      "locator": "Skill.xml.amf · 2202011 至 2202013。机制手册第 5 页",
+      "sha256": "88b059e372b777d934aa9b8c99a0ac948f435ac40a7419cfc8ceaed7dfe0b4af",
+      "source_sha256": "51bf0b89e8d2038bd32bd5afb52f2e34d0cbf8d6ddc95ec0c245eb5069266604",
+      "url": "https://sda.4399.com/4399swf/upload_swf/ftp15/csya/20150127/1/assets/data/cg1_20261221_1.swf"
+    },
+    {
+      "id": "v596-field",
+      "title": "香雾、花阵与御香",
+      "version": "电脑版 V59.6 · 2026-12-24",
+      "locator": "Skill.xml.amf · 2202021 至 2202023、2202026、2202027。机制手册第 3、6 页",
+      "sha256": "88b059e372b777d934aa9b8c99a0ac948f435ac40a7419cfc8ceaed7dfe0b4af",
+      "source_sha256": "51bf0b89e8d2038bd32bd5afb52f2e34d0cbf8d6ddc95ec0c245eb5069266604",
+      "url": "https://sda.4399.com/4399swf/upload_swf/ftp15/csya/20150127/1/assets/data/cg1_20261221_1.swf"
+    },
+    {
+      "id": "v596-clone",
+      "title": "香影代身与两种天衣散华",
+      "version": "电脑版 V59.6 · 2026-12-24",
+      "locator": "Skill.xml.amf · 2202014 至 2202016。机制手册第 7、10 页",
+      "sha256": "88b059e372b777d934aa9b8c99a0ac948f435ac40a7419cfc8ceaed7dfe0b4af",
+      "source_sha256": "51bf0b89e8d2038bd32bd5afb52f2e34d0cbf8d6ddc95ec0c245eb5069266604",
+      "url": "https://sda.4399.com/4399swf/upload_swf/ftp15/csya/20150127/1/assets/data/cg1_20261221_1.swf"
+    },
+    {
+      "id": "v596-notes",
+      "title": "五音择一",
+      "version": "电脑版 V59.6 · 2026-12-24",
+      "locator": "Skill.xml.amf · 2202024。机制手册第 8、11 页",
+      "sha256": "88b059e372b777d934aa9b8c99a0ac948f435ac40a7419cfc8ceaed7dfe0b4af",
+      "source_sha256": "51bf0b89e8d2038bd32bd5afb52f2e34d0cbf8d6ddc95ec0c245eb5069266604",
+      "url": "https://sda.4399.com/4399swf/upload_swf/ftp15/csya/20150127/1/assets/data/cg1_20261221_1.swf"
+    },
+    {
+      "id": "v596-shield",
+      "title": "妙香霓裳与衍生弹体",
+      "version": "电脑版 V59.6 · 2026-12-24",
+      "locator": "Skill.xml.amf · 2202025、2202030、2202031。机制手册第 9–10 页",
+      "sha256": "88b059e372b777d934aa9b8c99a0ac948f435ac40a7419cfc8ceaed7dfe0b4af",
+      "source_sha256": "51bf0b89e8d2038bd32bd5afb52f2e34d0cbf8d6ddc95ec0c245eb5069266604",
+      "url": "https://sda.4399.com/4399swf/upload_swf/ftp15/csya/20150127/1/assets/data/cg1_20261221_1.swf"
+    },
+    {
+      "id": "v596-maids",
+      "title": "三类仕女的出场和攻击",
+      "version": "电脑版 V59.6 · 2026-12-24",
+      "locator": "Skill.xml.amf · 2202041/42、2202051/52、2202061/62。机制手册第 7、11 页",
+      "sha256": "88b059e372b777d934aa9b8c99a0ac948f435ac40a7419cfc8ceaed7dfe0b4af",
+      "source_sha256": "51bf0b89e8d2038bd32bd5afb52f2e34d0cbf8d6ddc95ec0c245eb5069266604",
+      "url": "https://sda.4399.com/4399swf/upload_swf/ftp15/csya/20150127/1/assets/data/cg1_20261221_1.swf"
+    },
+    {
+      "id": "v596-enemies",
+      "title": "腰鼓男与琵琶女",
+      "version": "电脑版 V59.6 · 2026-12-24",
+      "locator": "Skill.xml.amf · 2202071/72、2202101 至 2202103。机制手册第 4 页",
+      "sha256": "88b059e372b777d934aa9b8c99a0ac948f435ac40a7419cfc8ceaed7dfe0b4af",
+      "source_sha256": "51bf0b89e8d2038bd32bd5afb52f2e34d0cbf8d6ddc95ec0c245eb5069266604",
+      "url": "https://sda.4399.com/4399swf/upload_swf/ftp15/csya/20150127/1/assets/data/cg1_20261221_1.swf"
     }
   ]
 }

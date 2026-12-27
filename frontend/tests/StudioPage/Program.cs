@@ -26,6 +26,7 @@ internal static partial class Program
         var failed = 0;
         var tests = new Action[] { FirstOpenDuringTask, RefreshAndMutationGuard, RetryFailedInitialization, RecordingUsesCurrentTaskController, NoImplicitRecordingTarget, RenameCancelCollisionAndSave, RenameOtherFileKeepsEditorState, DurationTextApplies, DurationTextSavesWithoutExtraApply, TimelineBoxSelectMoveAndCancel, TimelineDocumentChangeCancelsGesture, EditorBatchRequestsAndTaskGuard, DiscardRecordingStatesAndRestart, DiscardStoppedDraftAndProtectSavedScript, DiscardFailureCanRetry, DiscardIgnoresLateStatusAndSaveRequest, TerminalPollLocksUntilDraftIsReady, RecordingActionLayout, RecordingDiscardClickModes, RecordingDoubleClickCancellationAndRetry };
         tests=tests.Concat([EditorStateSeparateFiles, EditorStatePendingDuration, EditorStateBusySave, EditorStateBatchNotification, EditorStateSavedRowAndFallback, BindingNamesAndStatus, TimelineIndexLarge, LibraryLargeSearch, BindingFilteredModes, TimelineClipboardShortcuts, DialogThemeAndDismissal, FolderListDragAndDelete, FolderCreateAndRename, GuideTargetsAndDirtyReplay, LibraryRowDragHitRegion, FolderDragPreviewAndCancellation]).ToArray();
+        tests = [..tests, BindingLessonPractice, BindingLessonIsolation, BindingLessonWithTour];
         if (Environment.GetEnvironmentVariable("STUDIO_TEST_FILTER") is { } filter)
             tests = tests.Where(test => test.Method.Name.Contains(filter, StringComparison.Ordinal)).ToArray();
         foreach (var test in tests)
@@ -662,13 +663,24 @@ internal static partial class Program
         window.Show(); Draw(window);
         try
         {
-            var tasks = Field<ListBox>(picker,"_tasks");
+            var tasks = Field<ItemsControl>(picker,"_tasks");
             Check(tasks.Items.Count==87 && tasks.GetVisualDescendants().OfType<CheckBox>().Count()<40,
                 "Only visible binding choices create controls");
+            var viewport = tasks.GetVisualAncestors().OfType<ScrollViewer>().First();
+            viewport.ScrollToEnd(); Draw(window);
+            Check(tasks.GetVisualDescendants().OfType<CheckBox>().Any(b => Equals(b.Tag,"id86")) &&
+                tasks.GetVisualDescendants().OfType<CheckBox>().Count() < 40,
+                "Scrolling reaches the last binding without realizing the full catalog");
             var search = Field<TextBox>(picker,"_search");
             search.Text="关卡1"; Draw(window);
             var check = tasks.GetVisualDescendants().OfType<CheckBox>().Single(b=>Equals(b.Tag,"id1"));
-            check.IsChecked=true; Draw(window);
+            PressBindingCaption(window,check,blank:false);
+            Check(check.IsChecked == true && picker.Choices.Count == 2, "Clicking task text sets the binding");
+            PressBindingCaption(window,check,blank:true);
+            Check(!tasks.GetVisualDescendants().OfType<ListBoxItem>().Any() && check.IsChecked == false &&
+                picker.Choices.Count == 1, "Clicking the right edge updates only the checkbox");
+            PressLesson(window,check);
+            Check(check.IsChecked == true && picker.Choices.Count == 2, "Clicking the checkbox restores the binding");
             var filter = Field<ComboBox>(picker,"_filter");
             filter.SelectedItem="北俱芦洲"; Draw(window);
             Check(tasks.Items.Count==0 && picker.Choices.Count==2, "Filters retain hidden bindings");
@@ -1115,7 +1127,12 @@ internal sealed class TestApplication : Application
                 return File.Exists(path) ? Assembly.LoadFrom(path) : null;
             };
             foreach (var entry in new[] { ("FluentAvalonia", "FluentAvalonia.Styling.FluentAvaloniaTheme"), ("SukiUI", "SukiUI.SukiTheme") })
-                Styles.Add((Avalonia.Styling.IStyle)Activator.CreateInstance(Assembly.LoadFrom(Path.Combine(directory, entry.Item1 + ".dll")).GetType(entry.Item2)!)!);
+            {
+                var style = (Avalonia.Styling.IStyle)Activator.CreateInstance(Assembly.LoadFrom(Path.Combine(directory, entry.Item1 + ".dll")).GetType(entry.Item2)!)!;
+                // As in the host and PageTours, initialize Suki's accent resources for primary buttons.
+                if (style.GetType().GetProperty("ThemeColor") is { } color) color.SetValue(style, Enum.Parse(color.PropertyType, "Blue"));
+                Styles.Add(style);
+            }
         }
         else
         {

@@ -22,19 +22,61 @@ public partial class RootViewContent : UserControl
 {
     private PageTourHost? _tour;
     private Flyout? _replayMenu;
+    private ScriptStudioView? _lessonStudio;
 
     public RootViewContent()
     {
         InitializeComponent();
+        var overlay = this.FindControl<TeachingTipOverlay>("TutorialOverlay")!;
+        overlay.Dismissed += (_, _) =>
+        {
+            if (!IntroductionSession.IsActive && _tour?.IsPaused != true) LeaveLesson();
+        };
         Loaded += (_, _) =>
         {
             if (Design.IsDesignMode || _tour != null) return;
-            // Save eligibility even when the first page is busy; restarting must not turn a new user into an upgrade.
-            PageTourConfiguration.Current();
-            var overlay = this.FindControl<TeachingTipOverlay>("TutorialOverlay")!;
-            _tour = new PageTourHost(this, overlay, CurrentTourPage, TourBusy, PageTourConfiguration.Current, TourObscured);
+            var firstPage = PageTourConfiguration.Current().RequiredPage;
+            if (firstPage != null && !TourBusy()) RouteIntroduction(firstPage);
+            _tour = new PageTourHost(this, overlay, CurrentTourPage, TourBusy, PageTourConfiguration.Current,
+                TourObscured, RouteIntroduction);
+            if (!IntroductionSession.IsActive) _tour.PauseCancelled += () => LeaveLesson();
         };
-        Unloaded += (_, _) => { _replayMenu?.Hide(); _tour?.Dispose(); _tour = null; };
+        Unloaded += (_, _) =>
+        {
+            _replayMenu?.Hide(); _tour?.Dispose(); _tour = null;
+            LeaveLesson(false);
+        };
+    }
+
+    private void LeaveLesson(bool loadIfAttached = true)
+    {
+        _lessonStudio?.LeaveLibraryTour(loadIfAttached);
+        _lessonStudio = null;
+    }
+
+    private void RouteIntroduction(string? page)
+    {
+        if (page == null && IntroductionSession.IsActive)
+        {
+            // Recreate the host's cached instances using the untouched personal profile.
+            Instances.RestartApplication();
+            return;
+        }
+        if (SideMenu is not { } menu || TourBusy()) return;
+        var target = menu.Items.OfType<SukiSideMenuItem>().FirstOrDefault(item => page switch
+        {
+            "script_library" => item.PageContent is ScriptStudioView,
+            "game_database" => item.PageContent is GameDatabaseView,
+            _ => item.PageContent is InstanceContainerView
+        });
+        if (target == null) return;
+        if (target.PageContent is ScriptStudioView studio)
+        {
+            (_lessonStudio = studio).EnterLibraryTour();
+            studio.SelectGuidePage("script_library");
+        }
+        menu.SelectedItem = target;
+        if (page != "script_library") LeaveLesson(false);
     }
 
     private SukiSideMenu? SideMenu => this.GetVisualDescendants().OfType<SukiSideMenu>().FirstOrDefault();
@@ -65,7 +107,11 @@ public partial class RootViewContent : UserControl
         var scope = ConfigurationManager.Current.Config;
         if (menu.SelectedItem?.PageContent is ScriptStudioView script && Visible(script))
             return new PageTourPage(script.GuidePageId, script, script.DataContext, scope,
-                PageTourCatalog.Steps(script.GuidePageId, step => script.FindGuideTarget(step, Visible)));
+                PageTourCatalog.Steps(script.GuidePageId, step => script.FindGuideTarget(step, Visible),
+                    script.BeginBindingLesson, script.EndBindingLesson, script.OwnsBindingLessonInput));
+        if (menu.SelectedItem?.PageContent is GameDatabaseView database && Visible(database))
+            return new PageTourPage("game_database", database, database.DataContext, scope,
+                PageTourCatalog.Steps("game_database", step => database.FindGuideTarget(step, Visible)));
         if (menu.SelectedItem?.PageContent is InstanceContainerView home)
         {
             var task = home.GetVisualDescendants().OfType<TaskQueueView>().FirstOrDefault(Visible);
@@ -74,7 +120,8 @@ public partial class RootViewContent : UserControl
             {
                 "connection" => Named(task, "DeviceSelectorPanel", "DeviceSelectorPanelCompact") ?? Named(task, "TopToolbar"),
                 "task_list" => Named(task, "TaskListCard"),
-                "task_settings" => Named(task, "SettingCard"),
+                "task_settings" or "rounds" => Named(task, "SettingCard"),
+                "live_view" => Named(task, "LiveViewCard", "LiveViewFrame"),
                 "game_management" => Named(task, "IntroductionCard"),
                 "run_stop" => Named(task, "TaskToggleBorder", "TaskToggleBorder1"),
                 "logs" => Named(task, "LogCard"),
@@ -110,8 +157,10 @@ public partial class RootViewContent : UserControl
                 _replayMenu?.Hide();
                 var tour = _tour;
                 if (tour == null) return;
-                try { await tour.ReplayAsync(page.Id, token => NavigateForReplayAsync(page.Id, token)); }
+                var started = false;
+                try { started = await tour.ReplayAsync(page.Id, token => NavigateForReplayAsync(page.Id, token)); }
                 catch (Exception error) { LoggerHelper.Warning("页面介绍未打开：" + error.Message); }
+                finally { if (!started && !IntroductionSession.IsActive) LeaveLesson(); }
             };
             choices.Children.Add(button);
         }
@@ -143,10 +192,16 @@ public partial class RootViewContent : UserControl
         {
             "task_page" => i.PageContent is InstanceContainerView,
             "script_library" or "timeline_editor" => i.PageContent is ScriptStudioView,
+            "game_database" => i.PageContent is GameDatabaseView,
             "version_transfer" => i.PageContent is SettingsView,
             _ => false
         });
         if (target == null) return false;
+        if (page == "script_library" && target.PageContent is ScriptStudioView library)
+        {
+            (_lessonStudio = library).EnterLibraryTour();
+            if (!library.InLibraryTour) return false;
+        }
         menu.SelectedItem = target;
         if (target.PageContent is ScriptStudioView studio) studio.SelectGuidePage(page);
         if (target.PageContent is SettingsView settings)
